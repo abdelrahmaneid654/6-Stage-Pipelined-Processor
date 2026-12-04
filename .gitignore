@@ -1,0 +1,29 @@
+# QuestaSim / ModelSim simulation artifacts
+sim/work/
+work/
+*.wlf
+transcript
+modelsim.ini
+*.vstf
+
+# Intel Quartus Prime synthesis & implementation artifacts
+db/
+incremental_db/
+output_files/
+simulation/
+greybox_tmp/
+*.qws
+*.rpt
+*.summary
+*.smsg
+*.pin
+*.done
+*.jdi
+*.sld
+*.sof
+*.pof
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
