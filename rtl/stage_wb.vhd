@@ -16,6 +16,7 @@ entity stage_wb is
         reg_write_in  : in  std_logic;
         mem_to_reg_in : in  std_logic;
         out_en_in     : in  std_logic;
+
         alu1_val_in   : in  std_logic_vector(31 downto 0);
         mem_data_in   : in  std_logic_vector(31 downto 0);
         write_addr_in : in  std_logic_vector(2 downto 0);
@@ -25,8 +26,25 @@ entity stage_wb is
         out_port      : out std_logic_vector(31 downto 0)
     );
 end entity stage_wb;
-
 architecture rtl of stage_wb is
+    signal out_reg :std_logic_vector(31 downto 0);
 begin
     -- TODO [P4]: Implement MemtoReg MUX and OUT.PORT output logic
+    rf_waddr_out<=write_addr_in ;
+    rf_we_out<=reg_write_in and valid_in;
+    out_port<=out_reg;
+
+    with mem_to_reg_in select
+        rf_wdata_out<=alu1_val_in when '0',
+                    mem_data_in when others;
+
+    process(clk,rst_n)begin
+        if(rst_n='0')then
+            out_reg<=(others =>'0');
+        elsif(rising_edge(clk) )then
+            if( valid_in='1' and out_en_in='1')then
+            out_reg<=alu1_val_in;
+            end if;
+        end if;
+    end process;
 end architecture rtl;
