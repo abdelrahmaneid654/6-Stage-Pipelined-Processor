@@ -21,7 +21,6 @@ end entity sp_unit;
 architecture rtl of sp_unit is
     signal sp_reg: unsigned(31 downto 0);
 begin
-    -- TODO [P1]: Implement SP register (reset to SP_INIT_VAL) and SP +/- 1
     sp_out<=std_logic_vector(sp_reg);
     sp_plus1<=std_logic_vector(sp_reg + 1) ;
     process(clk,rst_n)begin
