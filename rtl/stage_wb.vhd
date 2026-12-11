@@ -29,7 +29,6 @@ end entity stage_wb;
 architecture rtl of stage_wb is
     signal out_reg :std_logic_vector(31 downto 0);
 begin
-    -- TODO [P4]: Implement MemtoReg MUX and OUT.PORT output logic
     rf_waddr_out<=write_addr_in ;
     rf_we_out<=reg_write_in and valid_in;
     out_port<=out_reg;
