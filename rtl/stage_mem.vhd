@@ -1,8 +1,5 @@
---------------------------------------------------------------------------------
 -- File        : stage_mem.vhd
--- Owner       : [P1] Member 1
--- Description : Stage 5 (Memory Access) wrapping sp_unit and unified RAM Address/Data MUXes.
---------------------------------------------------------------------------------
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -33,4 +30,5 @@ end entity stage_mem;
 architecture rtl of stage_mem is
 begin
     -- TODO [P1]: Instantiate sp_unit and implement Mem_Addr_Sel & Mem_WData_Sel MUXes
+    
 end architecture rtl;
