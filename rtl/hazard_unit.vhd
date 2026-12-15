@@ -10,8 +10,12 @@ use work.pkg_cpu.all;
 
 entity hazard_unit is
     port (
+        clk               : in  std_logic;
+        rst_n             : in  std_logic;
         mem_busy          : in  std_logic;
         fetch_imm         : in  std_logic;
+        is_hlt            : in  std_logic;
+        is_interrupt      : in  std_logic;
         branch_taken      : in  std_logic;
         id_rsrc1          : in  std_logic_vector(2 downto 0);
         id_rsrc2          : in  std_logic_vector(2 downto 0);
@@ -23,17 +27,93 @@ entity hazard_unit is
         pc_src            : out std_logic_vector(1 downto 0);
         hold_en           : out std_logic;
         direct_instr      : out std_logic;
-        if_id_valid_out   : out std_logic;
         id_ex1_valid_out  : out std_logic;
         ex1_ex2_valid_out : out std_logic
     );
 end entity hazard_unit;
-end entity hazard_unit;
+
 
 architecture rtl of hazard_unit is
+    signal load_use_hazard : std_logic;
+    signal stall           : std_logic;
+    signal need_hold       : std_logic;
+    signal is_holding      : std_logic; -- prev state of hold 
+    signal halted          : std_logic;
+    signal flush_next      : std_logic; -- for flush third instruction while branch taken
 begin
-    -- pc_write <= '1' when (branch_taken = '1') else
-    --         '0' when (hold_en = '1' or mem_busy = '1' or intr_pending = '1') else
-    --         '1';
-    -- TODO [P4]: Implement Load-Use, Structural, Control Flush, Hold_En, and Pipeline_busy
+
+    -- Sticky Flip-Flop: locks on HLT until Reset or a taken branch flush
+    process(clk, rst_n) begin
+        if (rst_n = '0') then
+            halted <= '0';
+        elsif rising_edge(clk) then
+            if (branch_taken = '1') then
+                halted <= '0';
+            elsif (is_hlt = '1' and flush_next='0') then
+                halted <= '1';
+            end if;
+        end if;
+    end process;
+
+
+    --Load-Use check 
+    load_use_hazard <= '1' when (
+        (ex1_mem_read = '1' and (ex1_rdst = id_rsrc1 or ex1_rdst = id_rsrc2) and (not fetch_imm)) or
+        (ex2_mem_read = '1' and (ex2_rdst = id_rsrc1 or ex2_rdst = id_rsrc2) and (not fetch_imm))
+    ) else '0';
+
+    stall     <= mem_busy or load_use_hazard; -- to resolve structual hazard (mem_busy) and load_sue_hazard
+    need_hold <= (stall or is_swap_first ) and not (flush_next);--to prevent holding third instruction after branch taken
+
+        -- 1-bit FF tracking whether hold_reg currently holds the active instruction
+    process(clk, rst_n) begin
+        if (rst_n = '0') then
+            is_holding <= '0';
+        elsif rising_edge(clk) then
+            if (branch_taken = '1') then
+                is_holding <= '0'; -- Clear hold on jump/branch flush
+            else
+                is_holding <= need_hold;
+            end if;
+        end if;
+    end process;
+
+    -- bit FF to remember flushing the 3rd instruction on the next cycle
+    process(clk, rst_n) begin
+        if (rst_n = '0') then
+            flush_next <= '0';
+        elsif rising_edge(clk) then
+            flush_next <= branch_taken;
+        end if;
+    end process;
+    
+    -- 4. Control outputs
+    process(all) begin
+        --default
+        pc_write          <= not need_hold; -- stop pc while stall and swap_frist
+        hold_en           <= need_hold and (not is_holding); -- to allow storing instruction for only one cycle
+        direct_instr      <= not is_holding;
+        pc_src            <= "00"; -- PC + 1
+        id_ex1_valid_out  <= not stall and (not flush_next) ; -- '0' on mem_busy/load_use, and branch_taken
+        ex1_ex2_valid_out <= '1';
+
+        if (branch_taken = '1') then
+            pc_write          <= '1';
+            hold_en           <= '0';
+            pc_src            <= "01"; -- Branch/Jump target
+            id_ex1_valid_out  <= '0'; -- flush second instruction after branch
+            ex1_ex2_valid_out <= '0'; -- flush first instruction after branch
+
+        elsif(flush_next='1') then 
+            pc_write         <= '1';
+            hold_en          <= '0';
+            id_ex1_valid_out <= '0';
+
+        elsif (halted = '1' or is_hlt = '1') then
+            pc_write         <= '0';
+            hold_en          <= '0';
+            id_ex1_valid_out <= '0';
+
+        end if;
+    end process;
 end architecture rtl;
