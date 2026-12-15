@@ -1,6 +1,5 @@
 --------------------------------------------------------------------------------
 -- File        : control_unit.vhd
--- Owner       : [P3] Member 3
 -- Description : Main Instruction Decoder + Multi-Cycle Control FSM.
 --------------------------------------------------------------------------------
 library ieee;

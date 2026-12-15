@@ -1,6 +1,5 @@
 --------------------------------------------------------------------------------
 -- File        : forwarding_unit.vhd
--- Owner       : [P4] Member 4
 -- Description : Forwarding Unit (ForwardA, ForwardB, ForwardC + Swap_First lock).
 --------------------------------------------------------------------------------
 library ieee;
@@ -14,8 +13,8 @@ entity forwarding_unit is
         id_ex1_rsrc2          : in  std_logic_vector(2 downto 0);
         id_ex1_alu_src        : in  std_logic;
         id_ex1_is_swap_second : in  std_logic;
-        ex1_ex2_valid         : in  std_logic;
-        ex1_ex2_regwr         : in  std_logic;
+
+ +        ex1_ex2_regwr         : in  std_logic;
         ex1_ex2_mem_read      : in  std_logic;
         ex1_ex2_rdst          : in  std_logic_vector(2 downto 0);
         ex1_ex2_rsrc2         : in  std_logic_vector(2 downto 0);
