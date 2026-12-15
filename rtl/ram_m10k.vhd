@@ -1,6 +1,5 @@
 --------------------------------------------------------------------------------
 -- File        : ram_m10k.vhd
--- Owner       : [P1] Member 1
 -- Description : Unified 4096 x 32-bit Synchronous M10K Memory (Von-Neumann).
 --------------------------------------------------------------------------------
 library ieee;
@@ -22,6 +21,16 @@ entity ram_m10k is
 end entity ram_m10k;
 
 architecture rtl of ram_m10k is
+    type ram is array (0 to 4095) of std_logic_vector(31 downto 0);
+    signal  ram1 :ram :=(others=>(others=>'0'));
 begin
-    -- TODO [P1]: Implement 4096x32 synchronous M10K RAM
+    process(clk) begin
+        if(rising_edge(clk))then
+            if(we='1')then
+                ram1(to_integer(unsigned(addr)))<=data_in;
+            else
+                data_out<=ram1(to_integer(unsigned(addr)));
+            end if;
+        end if;
+    end process;
 end architecture rtl;

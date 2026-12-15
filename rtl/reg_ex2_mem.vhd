@@ -12,7 +12,7 @@ entity reg_ex2_mem is
         clk               : in  std_logic;
         rst_n             : in  std_logic;
         en                : in  std_logic;
-        flush             : in  std_logic;
+        -- flush             : in  std_logic;
         -- Data Inputs (79 bits)
         alu1_val_in       : in  std_logic_vector(31 downto 0);
         eff_addr_in       : in  std_logic_vector(31 downto 0);
