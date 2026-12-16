@@ -12,11 +12,16 @@ entity alu2 is
     port (
         base_reg   : in  std_logic_vector(31 downto 0);
         offset_ext : in  std_logic_vector(31 downto 0);
-        eff_addr   : out std_logic_vector(31 downto 0)
+        eff_addr   : out std_logic_vector(11 downto 0) -- adam made it just 12 bits, because address is 12 bits
     );
 end entity alu2;
 
 architecture rtl of alu2 is
+    signal sum: std_logic_vector(31 downto 0);
 begin
+
+    sum <= base_reg + offset_ext;
+    eff_addr <= sum(11 downto 0);
+
     -- TODO [P2]: Implement Base + Offset addition for LDD/STD
 end architecture rtl;

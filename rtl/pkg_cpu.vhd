@@ -92,5 +92,7 @@ package pkg_cpu is
     constant MADDR_SP_PLUS1 : std_logic_vector(2 downto 0) := "101"; -- SP + 1 (POP, RET, RTI)
     constant MADDR_ALU2     : std_logic_vector(2 downto 0) := "110"; -- ALU_2 (LDD, STD)
     constant MADDR_PC       : std_logic_vector(2 downto 0) := "111"; -- PC (Instruction Fetch)
+    constant INC_SP         : std_logic := '0';
+    constant DEC_SP         : std_logic := '1';
 
 end package pkg_cpu;
