@@ -15,7 +15,10 @@ entity hazard_unit is
         mem_busy          : in  std_logic;
         fetch_imm         : in  std_logic;
         is_hlt            : in  std_logic;
-        is_interrupt      : in  std_logic;
+        is_interrupt_SW      : in  std_logic;
+        is_interrupt_HW      : in  std_logic;
+        pc_src_interrupt      : in  std_logic;
+        RTI      : in  std_logic;
         branch_taken      : in  std_logic;
         id_rsrc1          : in  std_logic_vector(2 downto 0);
         id_rsrc2          : in  std_logic_vector(2 downto 0);
@@ -42,7 +45,6 @@ architecture rtl of hazard_unit is
     signal flush_next      : std_logic; -- for flush third instruction while branch taken
 begin
 
-    -- Sticky Flip-Flop: locks on HLT until Reset or a taken branch flush
     process(clk, rst_n) begin
         if (rst_n = '0') then
             halted <= '0';
@@ -56,16 +58,14 @@ begin
     end process;
 
 
-    --Load-Use check 
     load_use_hazard <= '1' when (
         (ex1_mem_read = '1' and (ex1_rdst = id_rsrc1 or ex1_rdst = id_rsrc2) and (not fetch_imm)) or
         (ex2_mem_read = '1' and (ex2_rdst = id_rsrc1 or ex2_rdst = id_rsrc2) and (not fetch_imm))
     ) else '0';
 
-    stall     <= mem_busy or load_use_hazard; -- to resolve structual hazard (mem_busy) and load_sue_hazard
+    stall     <= mem_busy or load_use_hazard or (is_interrupt_SW and branch_taken='0') or (is_interrupt_HW); -- to resolve structual hazard (mem_busy) and load_sue_hazard and interrupt
     need_hold <= (stall or is_swap_first ) and not (flush_next);--to prevent holding third instruction after branch taken
 
-        -- 1-bit FF tracking whether hold_reg currently holds the active instruction
     process(clk, rst_n) begin
         if (rst_n = '0') then
             is_holding <= '0';
@@ -78,7 +78,7 @@ begin
         end if;
     end process;
 
-    -- bit FF to remember flushing the 3rd instruction on the next cycle
+    -- 1bit FF to remember flushing the 3rd instruction on the next cycle
     process(clk, rst_n) begin
         if (rst_n = '0') then
             flush_next <= '0';
@@ -94,7 +94,7 @@ begin
         hold_en           <= need_hold and (not is_holding); -- to allow storing instruction for only one cycle
         direct_instr      <= not is_holding;
         pc_src            <= "00"; -- PC + 1
-        id_ex1_valid_out  <= not stall and (not flush_next) ; -- '0' on mem_busy/load_use, and branch_taken
+        id_ex1_valid_out  <= not (stall or flush_next or fetch_imm) ; -- '0' on mem_busy/load_use, and branch_taken
         ex1_ex2_valid_out <= '1';
 
         if (branch_taken = '1') then
@@ -103,7 +103,7 @@ begin
             pc_src            <= "01"; -- Branch/Jump target
             id_ex1_valid_out  <= '0'; -- flush second instruction after branch
             ex1_ex2_valid_out <= '0'; -- flush first instruction after branch
-
+        
         elsif(flush_next='1') then 
             pc_write         <= '1';
             hold_en          <= '0';
@@ -113,7 +113,9 @@ begin
             pc_write         <= '0';
             hold_en          <= '0';
             id_ex1_valid_out <= '0';
-
+        elsif (pc_src_interrupt='1') then
+            pc_src<= "10"; 
+            
         end if;
     end process;
 end architecture rtl;

@@ -39,6 +39,7 @@ architecture rtl of stage_mem is
     signal mux_addr_valid     : std_logic_vector(2 downto 0);
     signal final_mem_addr_sel : std_logic_vector(2 downto 0);
     signal mem_mux_sel        : std_logic_vector(1 downto 0);
+
 begin
     mem_mux_sel    <= int_save_pc & mem_wdata_sel_in;
     sp_en_valid    <= (sp_en_in and valid_in) or int_save_pc; -- enable SP update during H/W INT even if valid_in='0'
