@@ -42,7 +42,7 @@ begin
   begin
     if (rst_n = '0') then
       pc_signal       <= (others => '0');
-      pc_plus1_signal <= (others => '0');
+      -- pc_plus1_signal <= (others => '0');
 
     elsif (rising_edge(clk)) then
       if (pc_write = '1') then
