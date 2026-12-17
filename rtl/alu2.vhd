@@ -25,3 +25,4 @@ begin
 
     -- TODO [P2]: Implement Base + Offset addition for LDD/STD
 end architecture rtl;
+

@@ -32,7 +32,6 @@ entity hazard_unit is
         pc_src            : out std_logic_vector(1 downto 0);
         hold_en           : out std_logic;
         direct_instr      : out std_logic;
-        cu_valid_in       : out std_logic;
         id_ex1_valid_out  : out std_logic;
         ex1_ex2_valid_out : out std_logic
     );
@@ -49,7 +48,6 @@ architecture rtl of hazard_unit is
     signal hw_stall         : std_logic; -- delays stall by 1 cycle for HW interrupt
     signal load_pc_from_mem : std_logic; -- PC load from RAM (INT / RET / RTI)
 begin
-    cu_valid_in      <= not (load_use_hazard or mem_busy);
     load_pc_from_mem <= pc_src_interrupt or wb_is_ret;
 
     process(clk, rst_n) begin
@@ -148,3 +146,4 @@ begin
         end if;
     end process;
 end architecture rtl;
+

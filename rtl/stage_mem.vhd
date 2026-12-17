@@ -23,6 +23,7 @@ entity stage_mem is
         eff_addr_in      : in  std_logic_vector(31 downto 0);
         pc_val_in        : in  std_logic_vector(11 downto 0); -- value of pc registered with current instruction in mem stage USED IN SW INT,CALL 
         if_pc_in         : in  std_logic_vector(11 downto 0); -- value of pc of the next instruction USED IN H/W INT
+        is_interrupt_out : out std_logic;
         ram_we_out       : out std_logic;
         ram_addr_out     : out std_logic_vector(11 downto 0);
         ram_wdata_out    : out std_logic_vector(31 downto 0);
@@ -40,7 +41,6 @@ architecture rtl of stage_mem is
     signal mux_addr_valid     : std_logic_vector(2 downto 0);
     signal final_mem_addr_sel : std_logic_vector(2 downto 0);
     signal mem_mux_sel        : std_logic_vector(1 downto 0);
-
 begin
     mem_mux_sel    <= mem_wdata_sel_in;
     sp_en_valid    <= (sp_en_in and valid_in) or int_save_pc; -- enable SP update during H/W INT even if valid_in='0'
@@ -53,7 +53,7 @@ begin
                       mem_addr_sel_in when valid_in = '1'    else
                       "111";
 
-
+    is_interrupt_out<=int_save_pc;
     sp : entity work.sp_unit 
       port map(
         clk      => clk,
@@ -91,3 +91,4 @@ begin
 
     
 end architecture rtl;
+

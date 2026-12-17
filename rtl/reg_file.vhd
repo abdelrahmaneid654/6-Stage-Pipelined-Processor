@@ -48,3 +48,4 @@ begin
     else
     regs(to_integer(unsigned(read_addr2)));
 end architecture rtl;
+

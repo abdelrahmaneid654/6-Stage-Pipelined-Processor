@@ -96,3 +96,4 @@ package pkg_cpu is
     constant DEC_SP         : std_logic := '1';
 
 end package pkg_cpu;
+

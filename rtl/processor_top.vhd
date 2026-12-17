@@ -47,16 +47,13 @@ architecture structural of processor_top is
     ----------------------------------------------------------------------------
     signal if_pc            : std_logic_vector(11 downto 0);
     signal if_pc_plus1      : std_logic_vector(11 downto 0);
-    signal if_valid_out     : std_logic;
 
     signal hold_instr       : std_logic_vector(31 downto 0);
     signal hold_pc          : std_logic_vector(11 downto 0);
-    signal hold_valid       : std_logic;
 
     ----------------------------------------------------------------------------
     -- ID Wires
     ----------------------------------------------------------------------------
-    signal id_flush_sig     : std_logic;
     signal id_read_data1    : std_logic_vector(31 downto 0);
     signal id_read_data2    : std_logic_vector(31 downto 0);
     signal id_imm_ext       : std_logic_vector(31 downto 0);
@@ -85,23 +82,18 @@ architecture structural of processor_top is
     signal id_is_interrupt  : std_logic;
     signal id_is_int_sw     : std_logic;
     signal id_is_int_hw     : std_logic;
-    signal id_hw_pc_sel     : std_logic; -- [ASK] unassigned inside control_unit.vhd
-    signal id_hw_last_instr : std_logic; -- [ASK] always '0' inside control_unit.vhd
     signal id_pc_src_int    : std_logic;
     signal id_is_ret        : std_logic;
     signal id_is_swap_fst   : std_logic;
+    signal id_is_swap_snd   : std_logic;
     signal id_is_hlt        : std_logic;
     signal id_swap_active   : std_logic;
     signal id_select_in     : std_logic;
-    signal id_valid_out     : std_logic;
     signal id_fetch_imm     : std_logic;
-    signal id_valid_raw     : std_logic;
-    signal id_pipe_busy     : std_logic := '0'; -- [ASK] unused inside control_unit.vhd
 
     ----------------------------------------------------------------------------
     -- ID/EX1 -> EX1 Wires
     ----------------------------------------------------------------------------
-    signal id_ex1_valid_in  : std_logic;
     signal ex1_read_data1   : std_logic_vector(31 downto 0);
     signal ex1_read_data2   : std_logic_vector(31 downto 0);
     signal ex1_pc_val       : std_logic_vector(11 downto 0);
@@ -136,8 +128,7 @@ architecture structural of processor_top is
     signal ex1_fwd_b_data   : std_logic_vector(31 downto 0);
     signal ex1_flags_out    : std_logic_vector(2 downto 0);
 
-    -- [ASK] Missing from reg_id_ex1.vhd / control_unit.vhd (needed by forwarding_unit):
-    signal ex1_is_swap_snd  : std_logic := '0';
+    signal ex1_is_swap_snd  : std_logic;
 
     ----------------------------------------------------------------------------
     -- EX1/EX2 -> EX2 Wires
@@ -175,13 +166,11 @@ architecture structural of processor_top is
     signal ex2_branch_taken  : std_logic;
     signal ex2_branch_target : std_logic_vector(11 downto 0);
 
-    -- [ASK] Missing from reg_ex1_ex2.vhd (needed by stage_ex2):
-    signal ex2_imm_ext_sig   : std_logic_vector(31 downto 0) := (others => '0');
-    signal ex2_flags_alu1    : std_logic_vector(2 downto 0)  := (others => '0');
+    signal ex2_imm_ext_sig   : std_logic_vector(31 downto 0);
 
-    -- flag_reg wires [ASK: verify stage placement & clear_flags driver]
+    -- flag_reg wires (connected to stage_ex2 flags_alu1_in & ccr_out)
     signal ccr_reg_out       : std_logic_vector(2 downto 0);
-    signal flag_clear_vec    : std_logic_vector(2 downto 0) := (others => '0');
+    signal flag_clear_vec    : std_logic_vector(2 downto 0);
 
     ----------------------------------------------------------------------------
     -- EX2/MEM -> MEM Wires
@@ -200,6 +189,8 @@ architecture structural of processor_top is
     signal mem_sp_op         : std_logic;
     signal mem_out_en        : std_logic;
     signal mem_is_interrupt  : std_logic;
+    signal mem_is_int_out    : std_logic;
+    signal mem_is_int_gated  : std_logic;
     signal mem_is_ret        : std_logic;
     signal mem_valid         : std_logic;
     signal mem_busy          : std_logic;
@@ -231,7 +222,6 @@ architecture structural of processor_top is
     signal hu_pc_src         : std_logic_vector(1 downto 0);
     signal hu_hold_en        : std_logic;
     signal hu_direct_instr   : std_logic;
-    signal hu_cu_valid_in    : std_logic;
     signal hu_id_ex1_valid   : std_logic;
     signal hu_ex1_ex2_valid  : std_logic;
     signal hu_rti_ret        : std_logic;
@@ -243,16 +233,6 @@ begin
     ----------------------------------------------------------------------------
     -- Glue Logic
     ----------------------------------------------------------------------------
-    -- Valid bit for fetched instruction (0 during reset until first clock edge)
-    process(clk, rst_n)
-    begin
-        if rst_n = '0' then
-            if_valid_out <= '0';
-        elsif rising_edge(clk) then
-            if_valid_out <= '1';
-        end if;
-    end process;
-
     ex2_eff_addr_32   <= (31 downto 12 => '0') & ex2_eff_addr; -- [ASK] 12b -> 32b
 
     wb_is_ret_gated   <= wb_is_ret and wb_valid;
@@ -262,8 +242,8 @@ begin
     hu_ex1_mem_read   <= ex1_mem_read and ex1_valid;
     hu_ex2_mem_read   <= ex2_mem_read and ex2_valid;
 
-    id_flush_sig      <= not hu_id_ex1_valid;
-    id_ex1_valid_in   <= id_valid_out and hu_id_ex1_valid;
+    mem_is_int_gated  <= mem_is_int_out and mem_valid;
+    flag_clear_vec    <= ccr_reg_out and (not ex2_ccr_out);
 
     ex1_ex2_valid_in  <= ex1_valid and hu_ex1_ex2_valid;
 
@@ -324,10 +304,8 @@ begin
             hold_en   => hu_hold_en,
             instr_in  => ram_data_out,
             pc_in     => if_pc,
-            valid_in  => if_valid_out,
             instr_out => hold_instr,
-            pc_out    => hold_pc,
-            valid_out => hold_valid
+            pc_out    => hold_pc
         );
 
     ----------------------------------------------------------------------------
@@ -341,15 +319,11 @@ begin
             hold_instr_in    => hold_instr,
             pc_in            => if_pc,
             pc_plus1_in      => if_pc_plus1,
-            if_valid_in      => if_valid_out,
-            hold_valid_in    => hold_valid,
+            hold_pc_in       => hold_pc,
             direct_instr     => hu_direct_instr,
-            id_flush         => id_flush_sig,
-            cu_valid_in      => hu_cu_valid_in,
             intr_in          => intr_in,
-            pipeline_busy    => id_pipe_busy,
             branch_taken     => ex2_branch_taken,
-            interrupt_in_mem => mem_is_interrupt,
+            interrupt_in_mem => mem_is_int_gated,
             rf_raddr1        => rf_raddr1,
             rf_raddr2        => rf_raddr2,
             rf_rdata1        => rf_rdata1,
@@ -383,17 +357,14 @@ begin
             is_interrupt     => id_is_interrupt,
             is_interrupt_sw  => id_is_int_sw,
             is_interrupt_hw  => id_is_int_hw,
-            hw_PC_sel        => id_hw_pc_sel,
-            hw_last_instr    => id_hw_last_instr,
             pc_src_int       => id_pc_src_int,
             ret_rti_out      => id_is_ret,
             is_swap_first    => id_is_swap_fst,
+            is_swap_second   => id_is_swap_snd,
             is_hlt           => id_is_hlt,
             swap_active      => id_swap_active,
             select_in        => id_select_in,
-            valid_out        => id_valid_out,
-            fetch_imm_out    => id_fetch_imm,
-            id_valid_raw     => id_valid_raw
+            fetch_imm_out    => id_fetch_imm
         );
 
     ----------------------------------------------------------------------------
@@ -429,10 +400,11 @@ begin
             preserve_flags_in  => id_pres_flags,
             out_en_in          => id_out_en,
             swap_first_in      => id_is_swap_fst,
+            swap_second_in     => id_is_swap_snd,
             select_in_in       => id_select_in,
             is_interrupt_in    => id_is_interrupt,
             is_ret_in          => id_is_ret,
-            valid_in           => id_ex1_valid_in,
+            valid_in           => hu_id_ex1_valid,
             read_data1_out     => ex1_read_data1,
             read_data2_out     => ex1_read_data2,
             pc_val_out         => ex1_pc_val,
@@ -458,6 +430,7 @@ begin
             preserve_flags_out => ex1_pres_flags,
             out_en_out         => ex1_out_en,
             swap_first_out     => ex1_swap_first,
+            swap_second_out    => ex1_is_swap_snd,
             select_in_out      => ex1_select_in,
             is_interrupt_out   => ex1_is_interrupt,
             is_ret_out         => ex1_is_ret,
@@ -511,6 +484,7 @@ begin
             en                 => '1',
             alu1_val_in        => ex1_alu1_res,
             read_data2_in      => ex1_fwd_b_data,
+            imm_ext_in         => id_imm_ext,
             pc_val_in          => ex1_pc_val,
             write_addr_in      => ex1_write_addr,
             rsrc2_addr_in      => ex1_rsrc2,
@@ -536,6 +510,7 @@ begin
             valid_in           => ex1_ex2_valid_in,
             alu1_val_out       => ex2_alu1_val,
             read_data2_out     => ex2_read_data2,
+            imm_ext_out        => ex2_imm_ext_sig,
             pc_val_out         => ex2_pc_val,
             write_addr_out     => ex2_write_addr,
             rsrc2_addr_out     => ex2_rsrc2,
@@ -570,8 +545,8 @@ begin
             rst_n         => rst_n,
             valid_in      => ex2_valid,
             read_data2_in => ex2_read_data2,
-            imm_ext_in    => ex2_imm_ext_sig, -- [ASK] missing imm_ext in reg_ex1_ex2
-            flags_alu1_in => ex2_flags_alu1,  -- [ASK] missing flags_alu1 in reg_ex1_ex2
+            imm_ext_in    => ex2_imm_ext_sig,
+            flags_alu1_in => ccr_reg_out,
             jz_in         => ex2_jz,
             jn_in         => ex2_jn,
             jc_in         => ex2_jc,
@@ -648,6 +623,7 @@ begin
             eff_addr_in      => mem_eff_addr,
             pc_val_in        => mem_pc_val,
             if_pc_in         => if_pc,
+            is_interrupt_out => mem_is_int_out,
             ram_we_out       => ram_we,
             ram_addr_out     => ram_addr,
             ram_wdata_out    => ram_wdata,
@@ -705,7 +681,7 @@ begin
             id_ex1_rsrc1          => ex1_rsrc1,
             id_ex1_rsrc2          => ex1_rsrc2,
             id_ex1_alu_src        => ex1_alu_src,
-            id_ex1_is_swap_second => ex1_is_swap_snd, -- [ASK]
+            id_ex1_is_swap_second => ex1_is_swap_snd,
             ex1_ex2_valid         => ex2_valid,
             ex1_ex2_regwr         => ex2_reg_write,
             ex1_ex2_mem_read      => ex2_mem_read,
@@ -751,9 +727,9 @@ begin
             pc_src            => hu_pc_src,
             hold_en           => hu_hold_en,
             direct_instr      => hu_direct_instr,
-            cu_valid_in       => hu_cu_valid_in,
             id_ex1_valid_out  => hu_id_ex1_valid,
             ex1_ex2_valid_out => hu_ex1_ex2_valid
         );
 
 end architecture structural;
+

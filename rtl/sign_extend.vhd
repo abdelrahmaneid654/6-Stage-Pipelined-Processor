@@ -20,3 +20,4 @@ begin
   -- TODO [P2]: Implement 16-bit to 32-bit sign extension
   imm_out <= (31 downto 16 => imm_in(15)) & imm_in;
 end architecture rtl;
+

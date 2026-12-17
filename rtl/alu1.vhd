@@ -60,10 +60,10 @@ begin
             carry_in & shift_right(unsigned(op_a), shift_amount)
                 when ALU_SHR,
 
-            unsigned'('1' & x"00000000")
+            unsigned'('1' & x"00000000" )
                 when ALU_SETC,
 
-            unsigned(carry_in & x"00000000")
+            unsigned'(carry_in & x"00000000")
                 when others;
 
     res <= std_logic_vector(temp(31 downto 0));
@@ -78,3 +78,4 @@ begin
                          else '0';
 
 end architecture rtl;
+

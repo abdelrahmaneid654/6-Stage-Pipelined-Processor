@@ -17,13 +17,9 @@ entity stage_id is
     hold_instr_in    : in std_logic_vector(31 downto 0); -- instruction from hold register
     pc_in            : in std_logic_vector(11 downto 0); -- pc
     pc_plus1_in      : in std_logic_vector(11 downto 0); -- pc + 1
-    -- hold_pc_in    : in std_logic_vector(11 downto 0); -- [ASK] currently unused
-    if_valid_in      : in std_logic;
-    hold_valid_in    : in std_logic;
+    hold_pc_in       : in std_logic_vector(11 downto 0); -- pc from hold register
     direct_instr     : in std_logic;
-    cu_valid_in      : in std_logic; -- from hazard_unit.cu_valid_in
     intr_in          : in std_logic; -- control_unit.hw_intr_in
-    pipeline_busy    : in std_logic; -- [ASK] unused inside control_unit
     branch_taken     : in std_logic; -- control_unit.branch_taken
     interrupt_in_mem : in std_logic; -- control_unit.interrupt_in_mem
     -- Register File Interface
@@ -62,24 +58,21 @@ entity stage_id is
     is_interrupt     : out std_logic;
     is_interrupt_sw  : out std_logic;
     is_interrupt_hw  : out std_logic;
-    hw_PC_sel        : out std_logic; -- [ASK] unassigned inside control_unit
-    hw_last_instr    : out std_logic; -- [ASK] always '0' inside control_unit
     pc_src_int       : out std_logic;
     ret_rti_out      : out std_logic;
     is_swap_first    : out std_logic;
+    is_swap_second   : out std_logic;
     is_hlt           : out std_logic;
     swap_active      : out std_logic; -- [ASK] unused in processor_top
     select_in        : out std_logic; -- [ASK] unused after ID
-    valid_out        : out std_logic; -- [ASK] identical to id_valid_raw after removing id_flush
-    fetch_imm_out    : out std_logic;
-    id_valid_raw     : out std_logic
+    fetch_imm_out    : out std_logic
   );
 end entity stage_id;
 
 architecture rtl of stage_id is
   signal instr_mux_out    : std_logic_vector(31 downto 0);
-  -- signal id_valid_raw_sig : std_logic;
-  -- signal cu_valid_eff     : std_logic;
+  signal pc_mux_out       : std_logic_vector(11 downto 0);
+  signal pc_plus1_mux_out : std_logic_vector(11 downto 0);
 
   -- Internal signals only for ports read inside stage_id (safe in both VHDL-93 & VHDL-2008)
   signal read2_src_sig    : std_logic;
@@ -90,14 +83,10 @@ architecture rtl of stage_id is
   signal op1_addr         : std_logic_vector(2 downto 0);
   signal op2_addr         : std_logic_vector(2 downto 0);
 begin
-  -- Select instruction & valid between direct RAM fetch and Hold_Reg
+  -- Select instruction & PC between direct RAM fetch and Hold_Reg
   instr_mux_out    <= ram_instr_in when direct_instr = '1' else hold_instr_in;
-  -- id_valid_raw_sig <= if_valid_in  when direct_instr = '1' else hold_valid_in;
-  -- cu_valid_eff     <= id_valid_raw_sig and cu_valid_in;
-
-  -- Both valid outputs now carry the raw valid (flushing is done by hu_id_ex1_valid)
-  id_valid_raw <= id_valid_raw_sig;
-  valid_out    <= id_valid_raw_sig;
+  pc_mux_out       <= pc_in        when direct_instr = '1' else hold_pc_in;
+  pc_plus1_mux_out <= pc_plus1_in  when direct_instr = '1' else std_logic_vector(unsigned(hold_pc_in) + 1);
 
   -- Sign Extend (16-bit immediate -> 32-bit)
   u_sign_extend : entity work.sign_extend
@@ -108,20 +97,20 @@ begin
 
   -- Source & Destination Address MUXes (selectors kept as-is)
   op1_addr       <= instr_mux_out(22 downto 20);
-  op2_addr       <= instr_mux_out(19 downto 17) when read2_src_sig = '1' else
+  op2_addr       <= instr_mux_out(19 downto 17) when read2_src_sig = '0' else
                     instr_mux_out(25 downto 23);
   rf_raddr1      <= op1_addr;
   rf_raddr2      <= op2_addr;
   rsrc1_addr_out <= op1_addr;
   rsrc2_addr_out <= op2_addr;
-
+    
   write_addr_out <= instr_mux_out(25 downto 23) when swap_active_sig = '0' else
                     instr_mux_out(22 downto 20);
 
   -- Data & PC MUXes (selectors kept as-is)
   read_data1_out <= in_port_data when select_in_sig = '1' else rf_rdata1;
   read_data2_out <= rf_rdata2;
-  pc_val_out     <= pc_plus1_in  when call_instr_sig = '0' else pc_in;
+  pc_val_out     <= pc_plus1_mux_out when call_instr_sig = '0' else pc_mux_out;
 
   -- Control Unit (pass-through outputs wired directly)
   u_control_unit : entity work.control_unit
@@ -130,9 +119,8 @@ begin
       rst_n            => rst_n,
       opcode           => instr_mux_out(31 downto 26),
       index_bit        => instr_mux_out(16),
-      valid_in         => cu_valid_eff,
+      valid_in         => '1',
       hw_intr_in       => intr_in,
-      pipeline_busy    => pipeline_busy,
       branch_taken     => branch_taken,
       interrupt_in_mem => interrupt_in_mem,
       reg_write        => reg_write,
@@ -156,14 +144,13 @@ begin
       is_interrupt     => is_interrupt,
       is_interrupt_sw  => is_interrupt_sw,
       is_interrupt_hw  => is_interrupt_hw,
-      hw_PC_sel        => hw_PC_sel,
-      hw_last_instr    => hw_last_instr,
       pc_src_int       => pc_src_int,
       ret_rti_out      => ret_rti_out,
       select_in        => select_in_sig,
       read2_src        => read2_src_sig,
       swap_active      => swap_active_sig,
       is_swap_first    => is_swap_first,
+      is_swap_second   => is_swap_second,
       is_hlt           => is_hlt,
       fetch_imm        => fetch_imm_out
     );
@@ -173,3 +160,4 @@ begin
   select_in   <= select_in_sig;
   swap_active <= swap_active_sig;
 end architecture rtl;
+

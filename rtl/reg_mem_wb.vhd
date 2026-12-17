@@ -1,6 +1,6 @@
 --------------------------------------------------------------------------------
 -- File        : reg_mem_wb.vhd
--- Description : MEM/WB Pipeline Register — Total = 39 bits
+-- Description : MEM/WB Pipeline Register â€” Total = 39 bits
 --               Data (35 bits) + Control (4 bits).
 --------------------------------------------------------------------------------
 library ieee;
@@ -55,3 +55,4 @@ begin
         end if;
     end process;
 end architecture rtl;
+

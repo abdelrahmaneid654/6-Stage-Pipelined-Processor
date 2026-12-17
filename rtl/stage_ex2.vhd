@@ -111,3 +111,4 @@ end process;
 
     -- TODO [P2]: Connect ForwardC MUX, alu2, flag_reg, and branch resolution logic
 end architecture rtl;
+

@@ -1,7 +1,7 @@
 --------------------------------------------------------------------------------
 -- File        : reg_hold.vhd
--- Description : Hold_Reg (IF -> ID Parallel Holding Register) — Total = 45 bits
---               32-bit instr_registered + 12-bit PC_registered + 1-bit Valid.
+-- Description : Hold_Reg (IF -> ID Parallel Holding Register) -- Total = 44 bits
+--               32-bit instr_registered + 12-bit PC_registered.
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -14,10 +14,8 @@ entity reg_hold is
         hold_en   : in  std_logic;
         instr_in  : in  std_logic_vector(31 downto 0);
         pc_in     : in  std_logic_vector(11 downto 0);
-        valid_in  : in  std_logic;
         instr_out : out std_logic_vector(31 downto 0);
-        pc_out    : out std_logic_vector(11 downto 0);
-        valid_out : out std_logic
+        pc_out    : out std_logic_vector(11 downto 0)
     );
 end entity reg_hold;
 
@@ -28,13 +26,12 @@ begin
         if rst_n = '0' then
             instr_out <= (others => '0');
             pc_out    <= (others => '0');
-            valid_out <= '0';
         elsif rising_edge(clk) then
             if hold_en = '1' then
                 instr_out <= instr_in;
                 pc_out    <= pc_in;
-                valid_out <= valid_in;
             end if;
         end if;
     end process;
 end architecture rtl;
+

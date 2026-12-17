@@ -1,6 +1,6 @@
 --------------------------------------------------------------------------------
 -- File        : reg_ex2_mem.vhd
--- Description : EX2/MEM Pipeline Register — Total = 91 bits
+-- Description : EX2/MEM Pipeline Register â€” Total = 91 bits
 --               Data (79 bits) + Control (12 bits).
 --------------------------------------------------------------------------------
 library ieee;
@@ -94,3 +94,4 @@ begin
         end if;
     end process;
 end architecture rtl;
+

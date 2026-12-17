@@ -1,6 +1,6 @@
 --------------------------------------------------------------------------------
 -- File        : reg_ex1_ex2.vhd
--- Description : EX1/EX2 Pipeline Register — Total = 104 bits
+-- Description : EX1/EX2 Pipeline Register â€” Total = 104 bits
 --               Data (82 bits) + Control (22 bits).
 --------------------------------------------------------------------------------
 library ieee;
@@ -15,6 +15,7 @@ entity reg_ex1_ex2 is
         -- Data Inputs (82 bits)
         alu1_val_in        : in  std_logic_vector(31 downto 0);
         read_data2_in      : in  std_logic_vector(31 downto 0);
+        imm_ext_in         : in  std_logic_vector(31 downto 0);
         pc_val_in          : in  std_logic_vector(11 downto 0);
         write_addr_in      : in  std_logic_vector(2 downto 0);
         rsrc2_addr_in      : in  std_logic_vector(2 downto 0);
@@ -42,6 +43,7 @@ entity reg_ex1_ex2 is
         -- Data Outputs (82 bits)
         alu1_val_out       : out std_logic_vector(31 downto 0);
         read_data2_out     : out std_logic_vector(31 downto 0);
+        imm_ext_out        : out std_logic_vector(31 downto 0);
         pc_val_out         : out std_logic_vector(11 downto 0);
         write_addr_out     : out std_logic_vector(2 downto 0);
         rsrc2_addr_out     : out std_logic_vector(2 downto 0);
@@ -76,6 +78,7 @@ begin
         if rst_n = '0' then
             alu1_val_out       <= (others => '0');
             read_data2_out     <= (others => '0');
+            imm_ext_out        <= (others => '0');
             pc_val_out         <= (others => '0');
             write_addr_out     <= (others => '0');
             rsrc2_addr_out     <= (others => '0');
@@ -103,6 +106,7 @@ begin
             if en = '1' then
                 alu1_val_out       <= alu1_val_in;
                 read_data2_out     <= read_data2_in;
+                imm_ext_out        <= imm_ext_in;
                 pc_val_out         <= pc_val_in;
                 write_addr_out     <= write_addr_in;
                 rsrc2_addr_out     <= rsrc2_addr_in;
@@ -130,3 +134,4 @@ begin
         end if;
     end process;
 end architecture rtl;
+

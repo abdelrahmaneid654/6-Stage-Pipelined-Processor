@@ -1,0 +1,3397 @@
+﻿
+=== alu1.vhd ===
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity alu1 is
+    port (
+        op_a      : in  std_logic_vector(31 downto 0);
+        op_b      : in  std_logic_vector(31 downto 0);
+        alu_op    : in  std_logic_vector(3 downto 0);
+        carry_in  : in  std_logic;
+        result    : out std_logic_vector(31 downto 0);
+        flags_out : out std_logic_vector(2 downto 0)
+    );
+end entity alu1;
+
+architecture rtl of alu1 is
+
+    signal temp : unsigned(32 downto 0);
+    signal res  : std_logic_vector(31 downto 0);
+
+    signal shift_amount : integer range 0 to 32;
+    signal shift_carry : std_logic;
+
+begin
+
+    shift_amount <= 32 when unsigned(op_b) >= 32
+                    else to_integer(unsigned(op_b(4 downto 0)));
+
+    shift_carry <= '0' when unsigned(op_b) > 32 else
+                   carry_in when shift_amount = 0 else
+                   op_a(32 - shift_amount);
+
+    with alu_op select
+        temp <=
+            unsigned(carry_in & op_a)
+                when ALU_PASS_A,
+
+            unsigned(carry_in & op_b)
+                when ALU_PASS_B,
+
+            unsigned(carry_in & (not op_a))
+                when ALU_NOT,
+
+            unsigned('0' & op_a) + 1
+                when ALU_INC,
+
+            unsigned('0' & op_a) + unsigned('0' & op_b)
+                when ALU_ADD,
+
+            unsigned('0' & op_a) - unsigned('0' & op_b)
+                when ALU_SUB,
+
+            unsigned(carry_in & (op_a and op_b))
+                when ALU_AND,
+
+            shift_carry & shift_left(unsigned(op_a), shift_amount)
+                when ALU_SHL,
+
+            carry_in & shift_right(unsigned(op_a), shift_amount)
+                when ALU_SHR,
+
+            unsigned'('1' & x"00000000")
+                when ALU_SETC,
+
+            unsigned(carry_in & x"00000000")
+                when others;
+
+    res <= std_logic_vector(temp(31 downto 0));
+
+    result <= res;
+
+    flags_out(FLAG_C) <= temp(32);
+
+    flags_out(FLAG_N) <= res(31);
+
+    flags_out(FLAG_Z) <= '1' when res = x"00000000"
+                         else '0';
+
+end architecture rtl;
+
+=== alu2.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : alu2.vhd
+-- Owner       : [P2] Member 2
+-- Description : Secondary 32-bit Address Adder (EX2) computing Base + Offset.
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity alu2 is
+    port (
+        base_reg   : in  std_logic_vector(31 downto 0);
+        offset_ext : in  std_logic_vector(31 downto 0);
+        eff_addr   : out std_logic_vector(11 downto 0) -- adam made it just 12 bits, because address is 12 bits
+    );
+end entity alu2;
+
+architecture rtl of alu2 is
+    signal sum: std_logic_vector(31 downto 0);
+begin
+
+    sum <= std_logic_vector(unsigned(base_reg) + unsigned(offset_ext));
+    eff_addr <= sum(11 downto 0);
+
+    -- TODO [P2]: Implement Base + Offset addition for LDD/STD
+end architecture rtl;
+
+=== control_unit.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : control_unit.vhd
+-- Description : Main Instruction Decoder + Multi-Cycle Control FSM.
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity control_unit is
+  port (
+    clk           : in std_logic;
+    rst_n         : in std_logic;
+    opcode        : in std_logic_vector(5 downto 0);
+    index_bit     : in std_logic;
+    valid_in      : in std_logic;
+    hw_intr_in       : in std_logic;
+    --pipeline_busy : in std_logic;
+    branch_taken  : in  std_logic; -- bec if we have HLT, we need to ignore it and make the branch
+    interrupt_in_mem : in std_logic;
+    -- Decoded Control Signals
+    reg_write      : out std_logic;
+    mem_to_reg     : out std_logic;
+    mem_read       : out std_logic;
+    mem_write      : out std_logic;
+    mem_addr_sel   : out std_logic_vector(2 downto 0);
+    mem_wdata_sel  : out std_logic_vector(1 downto 0);
+    sp_en          : out std_logic;
+    sp_op          : out std_logic;
+    alu_src        : out std_logic;
+    alu_op         : out std_logic_vector(3 downto 0); -- was 4 downto 0
+    flags_en       : out std_logic;
+    jz             : out std_logic;
+    jn             : out std_logic;
+    jc             : out std_logic;
+    call_instr     : out std_logic;
+    store_flags    : out std_logic;
+    restore_flags  : out std_logic;
+    out_en         : out std_logic;
+    is_interrupt   : out std_logic;
+    is_interrupt_sw   : out std_logic;
+    is_interrupt_hw   : out std_logic;
+    --hw_PC_sel : out std_logic; -- asynchronus, 0 choose PC. default is 1
+    --hw_last_instr : out std_logic;
+    pc_src_int : out std_logic;
+    ret_rti_out : out std_logic;
+    --       swap_first     : out std_logic;
+    select_in : out std_logic;
+    --valid_out : out std_logic;
+    -- Sequencing & Datapath Selectors
+    read2_src   : out std_logic;
+    swap_active : out std_logic;
+    is_swap_first     : out std_logic;
+    is_hlt      : out std_logic;
+    fetch_imm   : out std_logic
+  );
+end entity control_unit;
+
+
+architecture rtl of control_unit is
+-- TODO [P3]: Implement instruction decoder and multi-cycle FSM (SWAP, 2-Word, INT, RTI, INTR.IN)
+type states is (
+  normal, fetch_imm_cycle, sw_intr, HU_send_valid_0, 
+  get_pc, write_pc, wait_1cycle_state, hw_intr_1, hw_intr_2, 
+  push_pc, swap, branch_wait_1cycle
+);
+signal state_reg, state_next: states;
+signal hw_pending: std_logic := '0';
+signal stored_index_bit : std_logic;
+begin
+
+  process(clk, rst_n)
+  begin
+    if rst_n = '0' then
+      state_reg <= normal;
+    elsif rising_edge(clk) then
+      state_reg <= state_next;
+    end if;
+  end process;
+
+
+    process(all)
+    begin
+
+        reg_write     <= '0';
+        mem_to_reg    <= '0';
+        mem_read      <= '0';
+        mem_write     <= '0';
+
+        mem_addr_sel  <= MADDR_PC;
+        mem_wdata_sel <= "00";
+
+        sp_en         <= '0';
+        sp_op         <= '0';
+
+        alu_src       <= '0';
+        alu_op        <= ALU_NOP;
+
+        flags_en      <= '0';
+
+        jz            <= '0';
+        jn            <= '0';
+        jc            <= '0';
+
+        call_instr    <= '0';
+        store_flags   <= '0';
+        restore_flags <= '0';
+
+        out_en        <= '0';
+        select_in     <= '0';
+        read2_src     <= '0';
+
+        --valid_out     <= '0';
+        swap_active   <= '0';
+        is_swap_first <= '0';
+        fetch_imm <= '0';
+        is_hlt <= '0';
+        is_interrupt <= '0';
+        is_interrupt_hw <= '0';
+        is_interrupt_sw <= '0';
+        --hw_last_instr <= '0';
+        pc_src_int <= '0';
+        ret_rti_out <= '0';
+
+        state_next <= state_reg;
+
+
+        if hw_intr_in = '1' then
+            hw_pending <= '1';
+        end if;
+
+
+        if valid_in = '1' then
+
+        case state_reg is
+
+            -- formulating instruction 2, to read from memory
+            when sw_intr =>
+                is_interrupt_sw <= '1'; -- to tell hu to send valid 0
+                is_interrupt <= '1';
+                
+                mem_read <= '1';
+
+                case stored_index_bit is
+                    when '0' => 
+                        mem_addr_sel <= MADDR_VEC_2;
+                    when '1' => 
+                        mem_addr_sel <= MADDR_VEC_3;
+                    end case;
+
+
+                if branch_taken = '1' then
+                    state_next <= branch_wait_1cycle;
+                else
+                    state_next <= HU_send_valid_0;
+                end if;
+
+            when HU_send_valid_0 =>
+                    is_interrupt_sw <= '1'; -- to tell hu to send valid 0
+
+                    if branch_taken = '1' then
+                        state_next <= branch_wait_1cycle;
+                    elsif interrupt_in_mem = '1' then
+                        state_next <= push_pc;
+                    else
+                        state_next <= HU_send_valid_0;
+                    end if;
+
+            when push_pc =>
+                if hw_pending = '1' then
+                    is_interrupt_hw <= '1';
+                else
+                    is_interrupt_sw <= '1';
+                end if;
+                state_next <= get_pc;
+
+            when get_pc =>
+                if hw_pending = '1' then
+                    is_interrupt_hw <= '1';
+                else
+                    is_interrupt_sw <= '1';
+                end if;
+                    state_next <= write_pc;
+
+            when write_pc =>
+
+                if hw_pending = '1' then
+                    is_interrupt_hw <= '1';
+                else
+                    is_interrupt_sw <= '1';
+                end if;
+
+                pc_src_int <= '1';
+                state_next <= wait_1cycle_state;     
+
+            when wait_1cycle_state =>
+                pc_src_int <= '0';
+                is_interrupt_hw <= '0';  
+                is_interrupt_sw <= '0'; 
+                hw_pending <= '0';
+                state_next <= normal; 
+
+            when hw_intr_1 =>
+                is_interrupt_hw <= '1';
+                is_interrupt <= '1';
+
+                mem_write     <= '1';
+
+                sp_en         <= '1';
+                sp_op         <= DEC_SP;
+
+
+                store_flags <= '1';
+                mem_wdata_sel <= "10"; -- choose pc
+
+                mem_addr_sel <= MADDR_SP;
+
+                state_next <= hw_intr_2;
+
+            when hw_intr_2 =>
+                is_interrupt_hw <= '1';
+                is_interrupt <= '1';
+
+                mem_read     <= '1';
+
+                mem_addr_sel <= MADDR_VEC_1;
+
+                if interrupt_in_mem = '1' then
+                    state_next <= push_pc;
+                else
+                    state_next <= hw_intr_2;
+
+                end if;
+
+            when swap =>
+                    swap_active <= '0';
+                    read2_src <= '1';
+                    if branch_taken = '1' then
+                        state_next <= branch_wait_1cycle;
+                    elsif hw_pending = '1' then
+                        state_next <= hw_intr_1;
+                    else
+                        state_next <= normal;                       
+                    end if;
+
+
+            when fetch_imm_cycle =>
+                    fetch_imm <= '1';
+                    if branch_taken = '1' then
+                        state_next <= branch_wait_1cycle;
+                    elsif hw_pending = '1' then
+                        state_next <= hw_intr_1;
+                    else
+                        state_next <= normal;                       
+                    end if;
+
+            when branch_wait_1cycle =>
+                    state_next <= normal;
+
+            when normal =>
+
+            if hw_intr_in = '1' then
+                state_next <= hw_intr_1;
+            elsif branch_taken = '1' then
+                state_next <= branch_wait_1cycle;
+
+            elsif branch_taken = '0' then
+                case opcode is
+
+                    when OP_NOP =>
+
+                        --valid_out <= '1';
+
+
+                    when OP_HLT =>
+
+                        --valid_out <= '1';
+                        is_hlt <= '1';
+
+                    when OP_SETC =>
+
+                        alu_op   <= ALU_SETC;
+                        flags_en <= '1';
+
+                        --valid_out <= '1';
+
+                    when OP_NOT =>
+
+                        alu_op    <= ALU_NOT;
+                        reg_write <= '1';
+                        flags_en  <= '1';
+
+                    --valid_out <= '1';
+
+                    when OP_INC =>
+
+                        alu_op    <= ALU_INC;
+                        reg_write <= '1';
+                        flags_en  <= '1';
+
+                    --valid_out <= '1';
+
+                    when OP_OUT =>
+
+                        alu_op   <= ALU_PASS_A;
+                        out_en   <= '1';
+                        read2_src <= '1';
+
+                        --valid_out <= '1';
+
+                    when OP_IN =>
+
+                        alu_op    <= ALU_PASS_A;
+                        select_in <= '1';
+                        reg_write <= '1';
+
+                        --valid_out <= '1';
+
+
+                    when OP_MOV =>
+
+                        alu_op    <= ALU_PASS_A;
+                        reg_write <= '1';
+
+                        --valid_out <= '1';
+
+                    when OP_SWAP =>
+                        swap_active <= '1';
+                        state_next <= swap;
+                        read2_src <= '1';
+                        is_swap_first <= '1';
+
+                    when OP_ADD =>
+
+                        alu_op    <= ALU_ADD;
+                        reg_write <= '1';
+                        flags_en  <= '1';
+
+                        --valid_out <= '1';
+
+
+                    when OP_SUB =>
+
+                        alu_op    <= ALU_SUB;
+                        reg_write <= '1';
+                        flags_en  <= '1';
+
+                        --valid_out <= '1';
+
+
+                    ----------------------------------------
+                    -- AND
+                    ----------------------------------------
+
+                    when OP_AND =>
+
+                        alu_op    <= ALU_AND;
+                        reg_write <= '1';
+                        flags_en  <= '1';
+
+                        --valid_out <= '1';
+
+
+                    ----------------------------------------
+                    -- IADD
+                    ----------------------------------------
+
+                    when OP_IADD =>
+
+                        alu_op    <= ALU_ADD;
+                        alu_src   <= '1';
+                        reg_write <= '1';
+                        flags_en  <= '1';
+
+                        state_next <= fetch_imm_cycle;
+                        --valid_out <= '1';
+
+
+                    ----------------------------------------
+                    -- CMP
+                    ----------------------------------------
+
+                    when OP_CMP =>
+
+                        alu_op   <= ALU_SUB;
+                        flags_en <= '1';
+                        -- No register write for CMP
+
+                        --valid_out <= '1';
+
+
+                    ----------------------------------------
+                    -- SHL
+                    ----------------------------------------
+
+                    when OP_SHL =>
+
+                        alu_op    <= ALU_SHL;
+                        alu_src   <= '1';
+                        reg_write <= '1';
+                        flags_en  <= '1';
+
+                        state_next <= fetch_imm_cycle;
+                        --valid_out <= '1';
+
+
+                    ----------------------------------------
+                    -- SHR
+                    ----------------------------------------
+
+                    when OP_SHR =>
+
+                        alu_op    <= ALU_SHR;
+                        alu_src   <= '1';
+                        reg_write <= '1';
+                        flags_en  <= '1';
+
+                        state_next <= fetch_imm_cycle;
+
+                        --valid_out <= '1';
+
+
+                    ----------------------------------------
+                    -- PUSH
+                    ----------------------------------------
+
+                    when OP_PUSH =>
+
+                        alu_op        <= ALU_PASS_A;
+                        read2_src     <= '1';
+
+                        mem_write     <= '1';
+                        mem_addr_sel  <= MADDR_SP;
+                        mem_wdata_sel <= "00";
+
+                        sp_en         <= '1';
+                        sp_op         <= DEC_SP; -- Decrement SP
+
+                        --valid_out <= '1';
+
+
+
+                    ----------------------------------------
+                    -- POP
+                    ----------------------------------------
+
+                    when OP_POP =>
+
+                        mem_read     <= '1';
+                        mem_addr_sel <= MADDR_SP_PLUS1;
+
+                        sp_en        <= '1';
+                        sp_op        <= INC_SP; -- Increment SP
+
+                        reg_write    <= '1';
+                        mem_to_reg   <= '1';
+
+                        --valid_out <= '1';
+
+
+                    ----------------------------------------
+                    -- LDM
+                    ----------------------------------------
+
+                    when OP_LDM =>
+
+                        alu_op    <= ALU_PASS_B;
+                        alu_src   <= '1';
+                        reg_write <= '1';
+                        
+                        state_next <= fetch_imm_cycle;
+
+                        --valid_out <= '1';
+
+
+                    ----------------------------------------
+                    -- LDD
+                    ----------------------------------------
+
+                    when OP_LDD =>
+
+                        mem_read     <= '1';
+                        mem_addr_sel <= MADDR_ALU2;
+
+                        reg_write    <= '1';
+                        mem_to_reg   <= '1';
+
+                        state_next <= fetch_imm_cycle;
+                        --valid_out <= '1';
+
+
+                    ----------------------------------------
+                    -- STD
+                    ----------------------------------------
+
+                    when OP_STD =>
+
+                        alu_op       <= ALU_PASS_A;
+
+                        mem_write    <= '1';
+                        mem_addr_sel <= MADDR_ALU2;
+
+                        mem_wdata_sel <= "00";
+
+                        state_next <= fetch_imm_cycle;
+                        --valid_out <= '1';
+
+
+
+                    ----------------------------------------
+                    -- JZ
+                    ----------------------------------------
+
+                    when OP_JZ =>
+
+                        jz <= '1';
+
+                        state_next <= fetch_imm_cycle;
+                    --valid_out <= '1';
+
+                    ----------------------------------------
+                    -- JN
+                    ----------------------------------------
+
+                    when OP_JN =>
+
+                        jn <= '1';
+
+                        state_next <= fetch_imm_cycle;
+                        --valid_out <= '1';
+
+
+                    ----------------------------------------
+                    -- JC
+                    ----------------------------------------
+
+                    when OP_JC =>
+
+                        jc <= '1';
+
+                        state_next <= fetch_imm_cycle;
+                        --valid_out <= '1';
+
+                    ----------------------------------------
+                    -- JMP
+                    ----------------------------------------
+
+                    when OP_JMP =>
+
+                        call_instr <= '1';
+                        
+                        state_next <= fetch_imm_cycle;
+                        --valid_out <= '1';
+
+
+                    ----------------------------------------
+                    -- CALL
+                    ----------------------------------------
+
+                    when OP_CALL =>
+
+                        call_instr    <= '1';
+                        fetch_imm <= '1';
+
+                        mem_write     <= '1';
+                        mem_addr_sel  <= MADDR_SP;
+                        mem_wdata_sel <= "01";
+
+                        sp_en         <= '1';
+                        sp_op         <= DEC_SP; -- Decrement SP
+
+                        state_next <= fetch_imm_cycle;
+                        --valid_out <= '1';
+
+                    ----------------------------------------
+                    -- RET
+                    ----------------------------------------
+
+                    when OP_RET =>
+
+                        mem_read     <= '1';
+                        mem_addr_sel <= MADDR_SP_PLUS1;
+
+                        sp_en        <= '1';
+                        sp_op        <= INC_SP; -- Increment SP
+
+                        ret_rti_out <= '1';
+                        --valid_out <= '1';
+
+
+                    -- formulating first instruction, to write pc + 1
+                    when OP_INT =>
+                    stored_index_bit <= index_bit;
+
+                    mem_write     <= '1';
+
+                    sp_en         <= '1';
+                    sp_op         <= DEC_SP;
+
+                    is_interrupt <= '1';
+
+                    store_flags <= '1';
+                    mem_wdata_sel <= "01"; -- choose pc + 1
+
+                    mem_addr_sel <= MADDR_SP;
+                    state_next <= sw_intr;
+
+                    when OP_RTI =>
+
+                    mem_read      <= '1';
+                    mem_addr_sel <= MADDR_SP_PLUS1;
+
+                    restore_flags <= '1';
+
+                    sp_en         <= '1';
+                    sp_op         <= INC_SP;
+                    
+                    ret_rti_out <= '1';
+                    when others =>
+
+                        --valid_out <= '0';
+
+                end case;  
+            end if;
+                end case;
+            end if;
+
+    end process;
+
+end architecture rtl;
+
+=== flag_reg.vhd ===
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity flag_reg is
+    port (
+        clk            : in  std_logic;
+        rst_n          : in  std_logic;
+        valid_in       : in  std_logic;
+        flags_in       : in  std_logic_vector(2 downto 0);
+        flag_en        : in  std_logic;
+        clear_flags    : in  std_logic_vector(2 downto 0);
+        store_flags    : in  std_logic;
+        preserve_flags : in  std_logic;
+        ccr_out        : out std_logic_vector(2 downto 0)
+    );
+end entity flag_reg;
+
+architecture rtl of flag_reg is
+
+    signal ccr : std_logic_vector(2 downto 0);
+    signal reserved_flags : std_logic_vector(2 downto 0);
+
+begin
+
+    process(clk, rst_n)
+    begin
+
+        if rst_n = '0' then
+
+            ccr <= (others => '0');
+            reserved_flags <= (others => '0');
+
+        elsif rising_edge(clk) then
+
+            if valid_in = '1' then
+
+                if store_flags = '1' then
+                    reserved_flags <= ccr;
+                end if;
+
+                if preserve_flags = '1' then
+                    ccr <= reserved_flags;
+                else
+
+                    for i in 0 to 2 loop
+
+                        if clear_flags(i) = '1' then
+                            ccr(i) <= '0';
+
+                        elsif flag_en = '1' then
+                            ccr(i) <= flags_in(i);
+
+                        end if;
+
+                    end loop;
+
+                end if;
+
+            end if;
+
+        end if;
+
+    end process;
+
+    ccr_out <= ccr;
+
+end architecture rtl;
+
+=== forwarding_unit.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : forwarding_unit.vhd
+-- Description : Forwarding Unit (ForwardA, ForwardB, ForwardC + Swap_First lock).
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity forwarding_unit is
+    port (
+        id_ex1_rsrc1          : in  std_logic_vector(2 downto 0);
+        id_ex1_rsrc2          : in  std_logic_vector(2 downto 0);
+        id_ex1_alu_src        : in  std_logic;
+        id_ex1_is_swap_second : in  std_logic;
+
+        ex1_ex2_valid         : in  std_logic;
+        ex1_ex2_regwr         : in  std_logic;
+        ex1_ex2_mem_read      : in  std_logic;
+        ex1_ex2_rdst          : in  std_logic_vector(2 downto 0);
+        ex1_ex2_rsrc2         : in  std_logic_vector(2 downto 0);
+        ex1_ex2_is_swap_first : in  std_logic;
+        ex2_mem_valid         : in  std_logic;
+        ex2_mem_regwr         : in  std_logic;
+        ex2_mem_mem_read      : in  std_logic;
+        ex2_mem_rdst          : in  std_logic_vector(2 downto 0);
+        -- ex2_mem_is_swap_first : in  std_logic;
+        mem_wb_valid          : in  std_logic;
+        mem_wb_regwr          : in  std_logic;
+        mem_wb_rdst           : in  std_logic_vector(2 downto 0);
+        -- mem_wb_is_swap_first  : in  std_logic;
+        fwd_a_sel             : out std_logic_vector(1 downto 0);
+        fwd_b_sel             : out std_logic_vector(1 downto 0);
+        fwd_c_sel             : out std_logic_vector(1 downto 0)
+    );
+end entity forwarding_unit;
+architecture rtl of forwarding_unit is
+    signal is_swap : std_logic;
+begin
+    is_swap<=id_ex1_is_swap_second and ex1_ex2_is_swap_first ; -- to prevent self foward while swapping
+
+
+    --fwd_a_sel
+    process(all)begin
+        if((ex1_ex2_rdst=id_ex1_rsrc1)and ex1_ex2_regwr ='1' and ex1_ex2_valid='1'and is_swap='0' and ex1_ex2_mem_read='0')then
+            fwd_a_sel<="10"; -- EX2_Alu1
+        elsif((ex2_mem_rdst=id_ex1_rsrc1)and ex2_mem_regwr ='1' and ex2_mem_valid='1'and ex2_mem_mem_read='0')then
+            fwd_a_sel<="11"; --MEM_Alu1
+        elsif((mem_wb_rdst=id_ex1_rsrc1)and mem_wb_regwr ='1' and mem_wb_valid='1')then
+            fwd_a_sel<="01"; --WB_Result
+        else
+            fwd_a_sel<="00"; --Read_data1
+        end if;
+    end process;
+
+
+    --fwd_b_sel
+    process(all)begin
+        if((ex1_ex2_rdst=id_ex1_rsrc2)and ex1_ex2_regwr ='1' and ex1_ex2_valid='1'and is_swap='0' and ex1_ex2_mem_read='0' and id_ex1_alu_src='0')then
+            fwd_b_sel<="10"; -- EX2_Alu1
+        elsif((ex2_mem_rdst=id_ex1_rsrc2)and ex2_mem_regwr ='1' and ex2_mem_valid='1'and ex2_mem_mem_read='0' and id_ex1_alu_src='0')then
+            fwd_b_sel<="11"; --MEM_Alu1
+        elsif((mem_wb_rdst=id_ex1_rsrc2)and mem_wb_regwr ='1' and mem_wb_valid='1' and id_ex1_alu_src='0')then
+            fwd_b_sel<="01"; --WB_Result
+        else
+            fwd_b_sel<="00"; --Read_data1
+        end if;
+    end process;
+
+    --fwd_c_sel
+    process(all)begin
+        if((ex2_mem_rdst=ex1_ex2_rsrc2)and ex2_mem_regwr ='1' and ex2_mem_valid='1' and ex2_mem_mem_read='0')then
+            fwd_c_sel<="10"; -- MEM_Alu1
+        elsif((mem_wb_rdst=ex1_ex2_rsrc2)and mem_wb_regwr ='1' and mem_wb_valid='1')then
+            fwd_c_sel<="01"; --WB_Result
+        else
+            fwd_c_sel<="00"; --Read_data2
+        end if;
+    end process;
+end architecture rtl;
+
+=== hazard_unit.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : hazard_unit.vhd
+-- Owner       : [P4] Member 4
+-- Description : Hazard Detection Unit (Load-Use, Structural, Control Flush, Hold_En).
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity hazard_unit is
+    port (
+        clk               : in  std_logic;
+        rst_n             : in  std_logic;
+        mem_busy          : in  std_logic;
+        fetch_imm         : in  std_logic;
+        is_hlt            : in  std_logic;
+        is_interrupt_SW   : in  std_logic;
+        is_interrupt_HW   : in  std_logic;
+        is_swap_first     : in  std_logic;
+        pc_src_interrupt  : in  std_logic;
+        RTI_ret           : in  std_logic;
+        wb_is_ret         : in  std_logic;
+        branch_taken      : in  std_logic;
+        id_rsrc1          : in  std_logic_vector(2 downto 0);
+        id_rsrc2          : in  std_logic_vector(2 downto 0);
+        ex1_mem_read      : in  std_logic;
+        ex1_rdst          : in  std_logic_vector(2 downto 0);
+        ex2_mem_read      : in  std_logic;
+        ex2_rdst          : in  std_logic_vector(2 downto 0);
+        pc_write          : out std_logic;
+        pc_src            : out std_logic_vector(1 downto 0);
+        hold_en           : out std_logic;
+        direct_instr      : out std_logic;
+        cu_valid_in       : out std_logic;
+        id_ex1_valid_out  : out std_logic;
+        ex1_ex2_valid_out : out std_logic
+    );
+end entity hazard_unit;
+
+
+architecture rtl of hazard_unit is
+    signal load_use_hazard  : std_logic;
+    signal stall            : std_logic;
+    signal need_hold        : std_logic;
+    signal is_holding       : std_logic; -- prev state of hold
+    signal halted           : std_logic;
+    signal flush_next       : std_logic; -- flush old word in decode after branch/PC-from-mem
+    signal hw_stall         : std_logic; -- delays stall by 1 cycle for HW interrupt
+    signal load_pc_from_mem : std_logic; -- PC load from RAM (INT / RET / RTI)
+begin
+    cu_valid_in      <= not (load_use_hazard or mem_busy);
+    load_pc_from_mem <= pc_src_interrupt or wb_is_ret;
+
+    process(clk, rst_n) begin
+        if (rst_n = '0') then
+            halted <= '0';
+        elsif rising_edge(clk) then
+            if (branch_taken = '1') then
+                halted <= '0';
+            elsif (is_hlt = '1' and flush_next = '0' and fetch_imm = '0' and
+                   load_pc_from_mem = '0' and hw_stall = '0' and
+                   is_interrupt_SW = '0' and RTI_ret = '0') then
+                halted <= '1';
+            end if;
+        end if;
+    end process;
+
+    load_use_hazard <= '1' when (
+        (ex1_mem_read = '1' and (ex1_rdst = id_rsrc1 or ex1_rdst = id_rsrc2) and (fetch_imm = '0')) or
+        (ex2_mem_read = '1' and (ex2_rdst = id_rsrc1 or ex2_rdst = id_rsrc2) and (fetch_imm = '0'))
+    ) else '0';
+
+    -- 1-bit FF to stall on the cycle after is_interrupt_HW rises
+    process(clk, rst_n) begin
+        if (rst_n = '0') then
+            hw_stall <= '0';
+        elsif rising_edge(clk) then
+            if (is_interrupt_HW = '0' or flush_next = '1' or load_pc_from_mem = '1') then
+                hw_stall <= '0'; -- clear when interrupt ends or on control flush
+            elsif (mem_busy = '0' and load_use_hazard = '0' and is_swap_first = '0') then
+                hw_stall <= '1'; -- stall next cycle after current ID instr enters EX1
+            end if;
+        end if;
+    end process;
+
+    stall     <= mem_busy or load_use_hazard or ((is_interrupt_SW or RTI_ret) and (not branch_taken)) or hw_stall;
+    need_hold <= (stall or is_swap_first) and not (flush_next); -- prevent holding garbage word after flush
+
+    process(clk, rst_n) begin
+        if (rst_n = '0') then
+            is_holding <= '0';
+        elsif rising_edge(clk) then
+            if (branch_taken = '1' or load_pc_from_mem = '1') then
+                is_holding <= '0'; -- clear hold on jump/branch/RAM-PC flush
+            else
+                is_holding <= need_hold;
+            end if;
+        end if;
+    end process;
+
+    -- 1-bit FF to flush old word in decode for 1 cycle (sync RAM latency) until the new PC instr arrives
+    process(clk, rst_n) begin
+        if (rst_n = '0') then
+            flush_next <= '0';
+        elsif rising_edge(clk) then
+            flush_next <= branch_taken or load_pc_from_mem or (flush_next and mem_busy);
+        end if;
+    end process;
+
+    -- 4. Control outputs
+    process(all) begin
+        -- default
+        if (fetch_imm = '1' and hw_stall = '1' and mem_busy = '0') then -- allow 2nd word immediate to enter decode
+            pc_write <= '1';
+        else
+            pc_write <= not (need_hold or is_interrupt_HW); -- freeze PC on normal stall and immediately on HW INT
+        end if;
+
+        hold_en           <= need_hold and (not is_holding); -- allow storing instruction for only one cycle
+        direct_instr      <= not is_holding;
+        pc_src            <= "00"; -- PC + 1
+        id_ex1_valid_out  <= not (stall or flush_next or fetch_imm);
+        ex1_ex2_valid_out <= '1';
+
+        if (branch_taken = '1') then
+            pc_write          <= '1';
+            hold_en           <= '0';
+            pc_src            <= "01"; -- Branch/Jump target
+            id_ex1_valid_out  <= '0';  -- flush second instruction after branch
+            ex1_ex2_valid_out <= '0';  -- flush first instruction after branch
+
+        elsif (load_pc_from_mem = '1') then
+            pc_write         <= '1';
+            hold_en          <= '0';
+            pc_src           <= "10"; -- Load PC from RAM (ISR / RET / RTI)
+            id_ex1_valid_out <= '0';
+
+        elsif (flush_next = '1') then -- drop garbage word in decode & advance PC while fetching target/ISR/RET instr
+            pc_write         <= not mem_busy; -- keep PC at Imm while CALL writes to stack
+            hold_en          <= '0';
+            id_ex1_valid_out <= '0';
+
+        elsif (halted = '1' or is_hlt = '1') then
+            pc_write         <= '0';
+            hold_en          <= '0';
+            id_ex1_valid_out <= '0';
+        end if;
+    end process;
+end architecture rtl;
+
+=== hazardadham.vhd ===
+
+library IEEE;
+use IEEE.STD_LOGIC_1164.ALL;
+
+entity hazard_unit is
+    port
+    (
+        -- Memory
+        mem_busy  : in std_logic;
+        fetch_imm : in std_logic;
+
+        -- Valid Bits
+        id_valid  : in std_logic;
+        ex1_valid : in std_logic;
+        ex2_valid : in std_logic;
+        mem_valid : in std_logic;
+        wb_valid  : in std_logic;
+
+        -- Hold Register
+        hold_valid : in std_logic;
+
+        -- Source Registers
+        id_rsrc1 : in std_logic_vector(2 downto 0);
+        id_rsrc2 : in std_logic_vector(2 downto 0);
+
+        id_use_rsrc1 : in std_logic;
+        id_use_rsrc2 : in std_logic;
+
+        -- EX1
+        ex1_mem_read : in std_logic;
+        ex1_rdst     : in std_logic_vector(2 downto 0);
+
+        -- EX2
+        ex2_mem_read : in std_logic;
+        ex2_rdst     : in std_logic_vector(2 downto 0);
+
+        -- SWAP
+        swap_first : in std_logic;
+
+        -- Branch
+        branch_taken : in std_logic;
+
+        -- RET and RTI
+        return_ex2 : in std_logic;
+        return_mem : in std_logic;
+        return_wb  : in std_logic;
+
+        -- Interrupt
+        intr_pending   : in std_logic;
+        intr_active    : in std_logic;
+        intr_pc_write  : in std_logic;
+        software_flush : in std_logic;
+
+        -- PC Control
+        pc_write : out std_logic;
+        pc_src   : out std_logic_vector(1 downto 0);
+
+        -- Hold Control
+        hold_en      : out std_logic;
+        hold_flush   : out std_logic;
+        direct_instr : out std_logic;
+
+        -- Pipeline Valid Control
+        if_id_valid_out   : out std_logic;
+        id_ex1_valid_out  : out std_logic;
+        ex1_ex2_valid_out : out std_logic;
+
+        -- Interrupt Control
+        pipeline_empty : out std_logic
+    );
+end entity hazard_unit;
+
+
+architecture arch of hazard_unit is
+
+    signal load_use : std_logic;
+
+begin
+
+    --------------------------------------------------
+    -- 1. Load-Use Hazard
+    --------------------------------------------------
+
+    load_use <= '1' when
+        id_valid = '1' and
+        (
+            (
+                ex1_valid = '1' and
+                ex1_mem_read = '1' and
+                (
+                    (id_use_rsrc1 = '1' and
+                     ex1_rdst = id_rsrc1)
+                    or
+                    (id_use_rsrc2 = '1' and
+                     ex1_rdst = id_rsrc2)
+                )
+            )
+            or
+            (
+                ex2_valid = '1' and
+                ex2_mem_read = '1' and
+                (
+                    (id_use_rsrc1 = '1' and
+                     ex2_rdst = id_rsrc1)
+                    or
+                    (id_use_rsrc2 = '1' and
+                     ex2_rdst = id_rsrc2)
+                )
+            )
+        )
+        else '0';
+
+
+    --------------------------------------------------
+    -- 2. PC Write
+    --------------------------------------------------
+
+    pc_write <= '1' when intr_pc_write = '1'
+
+                else '0' when intr_active = '1'
+
+                else '1' when return_wb = '1'
+
+                else '0' when return_ex2 = '1' or
+                              return_mem = '1'
+
+                else '0' when software_flush = '1'
+
+                else '1' when branch_taken = '1'
+
+                else '0' when intr_pending = '1' and
+                              not (id_valid = '1' and
+                                   fetch_imm = '1')
+
+                else not mem_busy and
+                     not load_use and
+                     not swap_first;
+
+
+    --------------------------------------------------
+    -- 3. PC Source
+    --------------------------------------------------
+
+    pc_src <= "10" when intr_pc_write = '1' or
+                        return_wb = '1'
+
+              else "01" when branch_taken = '1'
+
+              else "00";
+
+
+    --------------------------------------------------
+    -- 4. IF/ID Valid
+    --------------------------------------------------
+
+    if_id_valid_out <= '0' when
+        intr_active = '1' or
+        intr_pending = '1' or
+        software_flush = '1' or
+        return_ex2 = '1' or
+        return_mem = '1' or
+        return_wb = '1' or
+        branch_taken = '1' or
+        mem_busy = '1' or
+        load_use = '1' or
+        swap_first = '1' or
+        (id_valid = '1' and fetch_imm = '1')
+
+        else '1';
+
+
+    --------------------------------------------------
+    -- 5. ID/EX1 Valid
+    --------------------------------------------------
+
+    id_ex1_valid_out <= '0' when
+        intr_active = '1' or
+        software_flush = '1' or
+        return_ex2 = '1' or
+        return_mem = '1' or
+        return_wb = '1' or
+        branch_taken = '1' or
+        load_use = '1' or
+        (fetch_imm = '1' and mem_busy = '1')
+        else id_valid;
+
+
+    --------------------------------------------------
+    -- 6. EX1/EX2 Valid
+    --------------------------------------------------
+
+    ex1_ex2_valid_out <= ex1_valid and
+                         not branch_taken and
+                         not return_ex2 and
+                         not intr_active and
+                         not software_flush;
+
+
+    --------------------------------------------------
+    -- 7. Hold Enable
+    --------------------------------------------------
+
+    hold_en <= '1' when
+        intr_active = '0' and
+        software_flush = '0' and
+        branch_taken = '0' and
+        return_ex2 = '0' and
+        return_mem = '0' and
+        return_wb = '0' and
+        id_valid = '1' and
+        hold_valid = '0' and
+        (
+            load_use = '1' or
+            (fetch_imm = '1' and mem_busy = '1') or
+            swap_first = '1'
+        )
+
+        else '0';
+
+
+    --------------------------------------------------
+    -- 8. Hold Flush
+    --------------------------------------------------
+
+    hold_flush <= '1' when
+        branch_taken = '1' or
+        return_ex2 = '1' or
+        intr_active = '1' or
+        software_flush = '1'
+
+        else hold_valid and
+             id_ex1_valid_out and
+             not swap_first;
+
+
+    --------------------------------------------------
+    -- 9. Instruction Source
+    --------------------------------------------------
+
+    direct_instr <= not hold_valid;
+
+
+    --------------------------------------------------
+    -- 10. Pipeline Empty
+    --------------------------------------------------
+
+    pipeline_empty <= not
+        (
+            id_valid or
+            ex1_valid or
+            ex2_valid or
+            mem_valid or
+            wb_valid
+        );
+
+end architecture arch;
+
+=== pc_unit.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : pc_unit.vhd
+-- Owner       : [P1] Member 1
+-- Description : 12-bit Program Counter, PC+1 adder, PC_Src MUX, and Saved_PC register.
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity pc_unit is
+  port (
+    clk          : in std_logic;
+    rst_n        : in std_logic;
+    pc_write     : in std_logic;
+    pc_src       : in std_logic_vector(1 downto 0);
+    imm_target   : in std_logic_vector(11 downto 0);
+    mem_target   : in std_logic_vector(11 downto 0); -- Mem_result
+    pc_out       : out std_logic_vector(11 downto 0);
+    pc_plus1_out : out std_logic_vector(11 downto 0)
+  );
+end entity pc_unit;
+
+architecture rtl of pc_unit is
+  signal pc_signal       : std_logic_vector(11 downto 0);
+  signal pc_plus1_signal : std_logic_vector(11 downto 0);
+  signal next_pc         : std_logic_vector(11 downto 0);
+
+begin
+  -- TODO [P1]: Implement PC register, PC+1, Saved_PC, and PC_Src MUX
+
+  pc_plus1_signal <= std_logic_vector(unsigned(pc_signal) + 1);
+
+  with pc_src select
+    next_pc <=
+    pc_plus1_signal when "00",
+    imm_target when "01",
+    mem_target when "10",
+    pc_plus1_signal when others;
+
+  process (clk, rst_n)
+  begin
+    if (rst_n = '0') then
+      pc_signal       <= (others => '0');
+      -- pc_plus1_signal <= (others => '0');
+
+    elsif (rising_edge(clk)) then
+      if (pc_write = '1') then
+        pc_signal <= next_pc;
+      end if;
+    end if;
+  end process;
+
+  pc_out       <= pc_signal;
+  pc_plus1_out <= pc_plus1_signal;
+
+end architecture rtl;
+
+=== pkg_cpu.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : pkg_cpu.vhd
+-- Owner       : Shared (Team 11)
+-- Description : Global constants, 6-bit opcodes, ALU operation codes, and
+--               memory address selectors (standard std_logic_vector constants).
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+
+package pkg_cpu is
+
+    -- =========================================================================
+    -- Architectural Widths & Constants
+    -- =========================================================================
+    constant DATA_WIDTH     : integer := 32;
+    constant ADDR_WIDTH     : integer := 12;   -- 4096 x 32-bit M10K Memory
+    constant RAM_DEPTH      : integer := 4096;
+    constant REG_ADDR_WIDTH : integer := 3;    -- 8 Registers (R0 .. R7)
+    constant OPCODE_WIDTH   : integer := 6;
+    constant IMM_WIDTH      : integer := 16;
+
+    constant SP_INIT_VAL    : std_logic_vector(11 downto 0) := x"FFF"; -- 4095
+
+    -- Flag Bit Indices in CCR (C = bit 2, N = bit 1, Z = bit 0)
+    constant FLAG_Z : integer := 0;
+    constant FLAG_N : integer := 1;
+    constant FLAG_C : integer := 2;
+
+    -- =========================================================================
+    -- 6-Bit Instruction Opcodes (Bits [31:26])
+    -- =========================================================================
+    -- Group 00: System & One-Operand Instructions
+    constant OP_NOP  : std_logic_vector(5 downto 0) := "000000";
+    constant OP_HLT  : std_logic_vector(5 downto 0) := "000001";
+    constant OP_SETC : std_logic_vector(5 downto 0) := "000010";
+    constant OP_NOT  : std_logic_vector(5 downto 0) := "000011";
+    constant OP_INC  : std_logic_vector(5 downto 0) := "000100";
+    constant OP_OUT  : std_logic_vector(5 downto 0) := "000101";
+    constant OP_IN   : std_logic_vector(5 downto 0) := "000110";
+
+    -- Group 01: Register-Register & Immediate ALU Instructions
+    constant OP_MOV  : std_logic_vector(5 downto 0) := "010000";
+    constant OP_SWAP : std_logic_vector(5 downto 0) := "010001";
+    constant OP_ADD  : std_logic_vector(5 downto 0) := "010010";
+    constant OP_SUB  : std_logic_vector(5 downto 0) := "010011";
+    constant OP_AND  : std_logic_vector(5 downto 0) := "010100";
+    constant OP_IADD : std_logic_vector(5 downto 0) := "010101"; -- 2 Words
+    constant OP_CMP  : std_logic_vector(5 downto 0) := "010110";
+    constant OP_SHL  : std_logic_vector(5 downto 0) := "010111"; -- 2 Words
+    constant OP_SHR  : std_logic_vector(5 downto 0) := "011000"; -- 2 Words
+
+    -- Group 10: Stack & Memory Access Instructions
+    constant OP_PUSH : std_logic_vector(5 downto 0) := "100000";
+    constant OP_POP  : std_logic_vector(5 downto 0) := "100001";
+    constant OP_LDM  : std_logic_vector(5 downto 0) := "100010"; -- 2 Words
+    constant OP_LDD  : std_logic_vector(5 downto 0) := "100011"; -- 2 Words
+    constant OP_STD  : std_logic_vector(5 downto 0) := "100100"; -- 2 Words
+
+    -- Group 11: Branch, Jump, Call/Return & Interrupt Instructions
+    constant OP_JZ   : std_logic_vector(5 downto 0) := "110000"; -- 2 Words
+    constant OP_JN   : std_logic_vector(5 downto 0) := "110001"; -- 2 Words
+    constant OP_JC   : std_logic_vector(5 downto 0) := "110010"; -- 2 Words
+    constant OP_JMP  : std_logic_vector(5 downto 0) := "110011"; -- 2 Words
+    constant OP_CALL : std_logic_vector(5 downto 0) := "110100"; -- 2 Words
+    constant OP_RET  : std_logic_vector(5 downto 0) := "110101";
+    constant OP_INT  : std_logic_vector(5 downto 0) := "110110";
+    constant OP_RTI  : std_logic_vector(5 downto 0) := "110111";
+
+    -- =========================================================================
+    -- ALU_1 Operation Codes (4-bit AluOp)
+    -- =========================================================================
+    constant ALU_PASS_A : std_logic_vector(3 downto 0) := "0000"; -- MOV, SWAP, OUT, PUSH, STD
+    constant ALU_PASS_B : std_logic_vector(3 downto 0) := "0001"; -- LDM (passes Imm)
+    constant ALU_NOT    : std_logic_vector(3 downto 0) := "0010"; -- NOT
+    constant ALU_INC    : std_logic_vector(3 downto 0) := "0011"; -- INC
+    constant ALU_ADD    : std_logic_vector(3 downto 0) := "0100"; -- ADD, IADD
+    constant ALU_SUB    : std_logic_vector(3 downto 0) := "0101"; -- SUB, CMP
+    constant ALU_AND    : std_logic_vector(3 downto 0) := "0110"; -- AND
+    constant ALU_SHL    : std_logic_vector(3 downto 0) := "0111"; -- SHL
+    constant ALU_SHR    : std_logic_vector(3 downto 0) := "1000"; -- SHR
+    constant ALU_SETC   : std_logic_vector(3 downto 0) := "1001"; -- SETC
+    constant ALU_NOP    : std_logic_vector(3 downto 0) := "1111";
+
+    -- =========================================================================
+    -- Memory Address MUX Selectors (Mem_Addr_Sel[2:0])
+    -- =========================================================================
+    constant MADDR_VEC_0    : std_logic_vector(2 downto 0) := "000"; -- 12'd0 (Reset vector)
+    constant MADDR_VEC_1    : std_logic_vector(2 downto 0) := "001"; -- 12'd1 (HW Interrupt)
+    constant MADDR_VEC_2    : std_logic_vector(2 downto 0) := "010"; -- 12'd2 (INT 0)
+    constant MADDR_VEC_3    : std_logic_vector(2 downto 0) := "011"; -- 12'd3 (INT 1)
+    constant MADDR_SP       : std_logic_vector(2 downto 0) := "100"; -- SP (PUSH, CALL, INT)
+    constant MADDR_SP_PLUS1 : std_logic_vector(2 downto 0) := "101"; -- SP + 1 (POP, RET, RTI)
+    constant MADDR_ALU2     : std_logic_vector(2 downto 0) := "110"; -- ALU_2 (LDD, STD)
+    constant MADDR_PC       : std_logic_vector(2 downto 0) := "111"; -- PC (Instruction Fetch)
+    constant INC_SP         : std_logic := '0';
+    constant DEC_SP         : std_logic := '1';
+
+end package pkg_cpu;
+
+=== processor_top.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : processor_top.vhd
+-- Owner       : [P4] Member 4
+-- Description : Top-level structural integration (pc_unit directly; stage_if
+--               removed, stages ID/EX1/EX2/MEM/WB, 4 pipeline registers +
+--               reg_hold, ram_m10k, reg_file, flag_reg, forwarding_unit,
+--               and hazard_unit).
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity processor_top is
+    generic (
+        INIT_FILE : string := "program.mem"
+    );
+    port (
+        clk      : in  std_logic;
+        rst_n    : in  std_logic;
+        intr_in  : in  std_logic;
+        in_port  : in  std_logic_vector(31 downto 0);
+        out_port : out std_logic_vector(31 downto 0)
+    );
+end entity processor_top;
+
+architecture structural of processor_top is
+
+    ----------------------------------------------------------------------------
+    -- RAM & Register File Wires
+    ----------------------------------------------------------------------------
+    signal ram_we           : std_logic;
+    signal ram_addr         : std_logic_vector(11 downto 0);
+    signal ram_wdata        : std_logic_vector(31 downto 0);
+    signal ram_data_out     : std_logic_vector(31 downto 0);
+
+    signal rf_raddr1        : std_logic_vector(2 downto 0);
+    signal rf_raddr2        : std_logic_vector(2 downto 0);
+    signal rf_rdata1        : std_logic_vector(31 downto 0);
+    signal rf_rdata2        : std_logic_vector(31 downto 0);
+    signal wb_rf_we         : std_logic;
+    signal wb_rf_waddr      : std_logic_vector(2 downto 0);
+    signal wb_rf_wdata      : std_logic_vector(31 downto 0);
+
+    ----------------------------------------------------------------------------
+    -- IF (pc_unit directly) & HOLD Wires
+    ----------------------------------------------------------------------------
+    signal if_pc            : std_logic_vector(11 downto 0);
+    signal if_pc_plus1      : std_logic_vector(11 downto 0);
+    signal if_valid_out     : std_logic;
+
+    signal hold_instr       : std_logic_vector(31 downto 0);
+    signal hold_pc          : std_logic_vector(11 downto 0);
+    signal hold_valid       : std_logic;
+
+    ----------------------------------------------------------------------------
+    -- ID Wires
+    ----------------------------------------------------------------------------
+    signal id_flush_sig     : std_logic;
+    signal id_read_data1    : std_logic_vector(31 downto 0);
+    signal id_read_data2    : std_logic_vector(31 downto 0);
+    signal id_imm_ext       : std_logic_vector(31 downto 0);
+    signal id_pc_val        : std_logic_vector(11 downto 0);
+    signal id_write_addr    : std_logic_vector(2 downto 0);
+    signal id_rsrc1         : std_logic_vector(2 downto 0);
+    signal id_rsrc2         : std_logic_vector(2 downto 0);
+    signal id_reg_write     : std_logic;
+    signal id_mem_to_reg    : std_logic;
+    signal id_mem_read      : std_logic;
+    signal id_mem_write     : std_logic;
+    signal id_mem_addr_sel  : std_logic_vector(2 downto 0);
+    signal id_mem_wdata_sel : std_logic_vector(1 downto 0);
+    signal id_sp_en         : std_logic;
+    signal id_sp_op         : std_logic;
+    signal id_alu_src       : std_logic;
+    signal id_alu_op        : std_logic_vector(3 downto 0);
+    signal id_flags_en      : std_logic;
+    signal id_jz            : std_logic;
+    signal id_jn            : std_logic;
+    signal id_jc            : std_logic;
+    signal id_call_instr    : std_logic;
+    signal id_store_flags   : std_logic;
+    signal id_pres_flags    : std_logic;
+    signal id_out_en        : std_logic;
+    signal id_is_interrupt  : std_logic;
+    signal id_is_int_sw     : std_logic;
+    signal id_is_int_hw     : std_logic;
+    signal id_hw_pc_sel     : std_logic; -- [ASK] unassigned inside control_unit.vhd
+    signal id_hw_last_instr : std_logic; -- [ASK] always '0' inside control_unit.vhd
+    signal id_pc_src_int    : std_logic;
+    signal id_is_ret        : std_logic;
+    signal id_is_swap_fst   : std_logic;
+    signal id_is_hlt        : std_logic;
+    signal id_swap_active   : std_logic;
+    signal id_select_in     : std_logic;
+    signal id_valid_out     : std_logic;
+    signal id_fetch_imm     : std_logic;
+    signal id_valid_raw     : std_logic;
+    signal id_pipe_busy     : std_logic := '0'; -- [ASK] unused inside control_unit.vhd
+
+    ----------------------------------------------------------------------------
+    -- ID/EX1 -> EX1 Wires
+    ----------------------------------------------------------------------------
+    signal id_ex1_valid_in  : std_logic;
+    signal ex1_read_data1   : std_logic_vector(31 downto 0);
+    signal ex1_read_data2   : std_logic_vector(31 downto 0);
+    signal ex1_pc_val       : std_logic_vector(11 downto 0);
+    signal ex1_write_addr   : std_logic_vector(2 downto 0);
+    signal ex1_rsrc1        : std_logic_vector(2 downto 0);
+    signal ex1_rsrc2        : std_logic_vector(2 downto 0);
+    signal ex1_reg_write    : std_logic;
+    signal ex1_mem_to_reg   : std_logic;
+    signal ex1_mem_read     : std_logic;
+    signal ex1_mem_write    : std_logic;
+    signal ex1_mem_addr_sel : std_logic_vector(2 downto 0);
+    signal ex1_mem_wdata_sel: std_logic_vector(1 downto 0);
+    signal ex1_sp_en        : std_logic;
+    signal ex1_sp_op        : std_logic;
+    signal ex1_alu_src      : std_logic;
+    signal ex1_alu_op       : std_logic_vector(3 downto 0);
+    signal ex1_flag_en      : std_logic;
+    signal ex1_jz           : std_logic;
+    signal ex1_jn           : std_logic;
+    signal ex1_jc           : std_logic;
+    signal ex1_call_instr   : std_logic;
+    signal ex1_store_flags  : std_logic;
+    signal ex1_pres_flags   : std_logic;
+    signal ex1_out_en       : std_logic;
+    signal ex1_swap_first   : std_logic;
+    signal ex1_select_in    : std_logic;
+    signal ex1_is_interrupt : std_logic;
+    signal ex1_is_ret       : std_logic;
+    signal ex1_valid        : std_logic;
+
+    signal ex1_alu1_res     : std_logic_vector(31 downto 0);
+    signal ex1_fwd_b_data   : std_logic_vector(31 downto 0);
+    signal ex1_flags_out    : std_logic_vector(2 downto 0);
+
+    -- [ASK] Missing from reg_id_ex1.vhd / control_unit.vhd (needed by forwarding_unit):
+    signal ex1_is_swap_snd  : std_logic := '0';
+
+    ----------------------------------------------------------------------------
+    -- EX1/EX2 -> EX2 Wires
+    ----------------------------------------------------------------------------
+    signal ex1_ex2_valid_in  : std_logic;
+    signal ex2_alu1_val      : std_logic_vector(31 downto 0);
+    signal ex2_read_data2    : std_logic_vector(31 downto 0);
+    signal ex2_pc_val        : std_logic_vector(11 downto 0);
+    signal ex2_write_addr    : std_logic_vector(2 downto 0);
+    signal ex2_rsrc2         : std_logic_vector(2 downto 0);
+    signal ex2_reg_write     : std_logic;
+    signal ex2_mem_to_reg    : std_logic;
+    signal ex2_mem_read      : std_logic;
+    signal ex2_mem_write     : std_logic;
+    signal ex2_mem_addr_sel  : std_logic_vector(2 downto 0);
+    signal ex2_mem_wdata_sel : std_logic_vector(1 downto 0);
+    signal ex2_sp_en         : std_logic;
+    signal ex2_sp_op         : std_logic;
+    signal ex2_flag_en       : std_logic;
+    signal ex2_jz            : std_logic;
+    signal ex2_jn            : std_logic;
+    signal ex2_jc            : std_logic;
+    signal ex2_call_instr    : std_logic;
+    signal ex2_store_flags   : std_logic;
+    signal ex2_pres_flags    : std_logic;
+    signal ex2_out_en        : std_logic;
+    signal ex2_swap_first    : std_logic;
+    signal ex2_is_interrupt  : std_logic;
+    signal ex2_is_ret        : std_logic;
+    signal ex2_valid         : std_logic;
+
+    signal ex2_eff_addr      : std_logic_vector(11 downto 0);
+    signal ex2_eff_addr_32   : std_logic_vector(31 downto 0);
+    signal ex2_ccr_out       : std_logic_vector(2 downto 0);
+    signal ex2_branch_taken  : std_logic;
+    signal ex2_branch_target : std_logic_vector(11 downto 0);
+
+    -- [ASK] Missing from reg_ex1_ex2.vhd (needed by stage_ex2):
+    signal ex2_imm_ext_sig   : std_logic_vector(31 downto 0) := (others => '0');
+    signal ex2_flags_alu1    : std_logic_vector(2 downto 0)  := (others => '0');
+
+    -- flag_reg wires [ASK: verify stage placement & clear_flags driver]
+    signal ccr_reg_out       : std_logic_vector(2 downto 0);
+    signal flag_clear_vec    : std_logic_vector(2 downto 0) := (others => '0');
+
+    ----------------------------------------------------------------------------
+    -- EX2/MEM -> MEM Wires
+    ----------------------------------------------------------------------------
+    signal mem_alu1_val      : std_logic_vector(31 downto 0);
+    signal mem_eff_addr      : std_logic_vector(31 downto 0);
+    signal mem_pc_val        : std_logic_vector(11 downto 0);
+    signal mem_write_addr    : std_logic_vector(2 downto 0);
+    signal mem_reg_write     : std_logic;
+    signal mem_to_reg_mem    : std_logic;
+    signal mem_read_mem      : std_logic;
+    signal mem_write_mem     : std_logic;
+    signal mem_addr_sel_mem  : std_logic_vector(2 downto 0);
+    signal mem_wdata_sel_mem : std_logic_vector(1 downto 0);
+    signal mem_sp_en         : std_logic;
+    signal mem_sp_op         : std_logic;
+    signal mem_out_en        : std_logic;
+    signal mem_is_interrupt  : std_logic;
+    signal mem_is_ret        : std_logic;
+    signal mem_valid         : std_logic;
+    signal mem_busy          : std_logic;
+
+    -- [ASK] Missing drivers for stage_mem.vhd:
+    signal mem_is_call       : std_logic := '0';
+    signal mem_hw_rst_sel    : std_logic_vector(1 downto 0) := "11"; -- "11" = normal
+
+    ----------------------------------------------------------------------------
+    -- MEM/WB -> WB Wires
+    ----------------------------------------------------------------------------
+    signal wb_alu1_val       : std_logic_vector(31 downto 0);
+    signal wb_write_addr     : std_logic_vector(2 downto 0);
+    signal wb_reg_write      : std_logic;
+    signal wb_mem_to_reg     : std_logic;
+    signal wb_out_en         : std_logic;
+    signal wb_is_ret         : std_logic;
+    signal wb_is_ret_gated   : std_logic;
+    signal wb_valid          : std_logic;
+
+    ----------------------------------------------------------------------------
+    -- Forwarding & Hazard Wires
+    ----------------------------------------------------------------------------
+    signal fwd_a_sel         : std_logic_vector(1 downto 0);
+    signal fwd_b_sel         : std_logic_vector(1 downto 0);
+    signal fwd_c_sel         : std_logic_vector(1 downto 0);
+
+    signal hu_pc_write       : std_logic;
+    signal hu_pc_src         : std_logic_vector(1 downto 0);
+    signal hu_hold_en        : std_logic;
+    signal hu_direct_instr   : std_logic;
+    signal hu_cu_valid_in    : std_logic;
+    signal hu_id_ex1_valid   : std_logic;
+    signal hu_ex1_ex2_valid  : std_logic;
+    signal hu_rti_ret        : std_logic;
+    signal hu_ex1_mem_read   : std_logic;
+    signal hu_ex2_mem_read   : std_logic;
+
+begin
+
+    ----------------------------------------------------------------------------
+    -- Glue Logic
+    ----------------------------------------------------------------------------
+    -- Valid bit for fetched instruction (0 during reset until first clock edge)
+    process(clk, rst_n)
+    begin
+        if rst_n = '0' then
+            if_valid_out <= '0';
+        elsif rising_edge(clk) then
+            if_valid_out <= '1';
+        end if;
+    end process;
+
+    ex2_eff_addr_32   <= (31 downto 12 => '0') & ex2_eff_addr; -- [ASK] 12b -> 32b
+
+    wb_is_ret_gated   <= wb_is_ret and wb_valid;
+    hu_rti_ret        <= (ex1_is_ret and ex1_valid) or
+                         (ex2_is_ret and ex2_valid) or
+                         (mem_is_ret and mem_valid);
+    hu_ex1_mem_read   <= ex1_mem_read and ex1_valid;
+    hu_ex2_mem_read   <= ex2_mem_read and ex2_valid;
+
+    id_flush_sig      <= not hu_id_ex1_valid;
+    id_ex1_valid_in   <= id_valid_out and hu_id_ex1_valid;
+
+    ex1_ex2_valid_in  <= ex1_valid and hu_ex1_ex2_valid;
+
+
+    ----------------------------------------------------------------------------
+    -- 1. Unified Synchronous Memory (M10K)
+    ----------------------------------------------------------------------------
+    u_ram : entity work.ram_m10k
+        generic map (
+            INIT_FILE => INIT_FILE
+        )
+        port map (
+            clk      => clk,
+            we       => ram_we,
+            addr     => ram_addr,
+            data_in  => ram_wdata,
+            data_out => ram_data_out
+        );
+
+    ----------------------------------------------------------------------------
+    -- 2. Register File
+    ----------------------------------------------------------------------------
+    u_reg_file : entity work.reg_file
+        port map (
+            clk        => clk,
+            rst_n      => rst_n,
+            reg_write  => wb_rf_we,
+            read_addr1 => rf_raddr1,
+            read_addr2 => rf_raddr2,
+            write_addr => wb_rf_waddr,
+            write_data => wb_rf_wdata,
+            read_data1 => rf_rdata1,
+            read_data2 => rf_rdata2
+        );
+
+    ----------------------------------------------------------------------------
+    -- 3. PC Unit (replaces removed stage_if.vhd)
+    ----------------------------------------------------------------------------
+    u_pc_unit : entity work.pc_unit
+        port map (
+            clk          => clk,
+            rst_n        => rst_n,
+            pc_write     => hu_pc_write,
+            pc_src       => hu_pc_src,
+            imm_target   => ex2_branch_target,
+            mem_target   => ram_data_out(11 downto 0),
+            pc_out       => if_pc,
+            pc_plus1_out => if_pc_plus1
+        );
+
+    ----------------------------------------------------------------------------
+    -- 4. Parallel Hold Register (IF -> ID)
+    ----------------------------------------------------------------------------
+    u_reg_hold : entity work.reg_hold
+        port map (
+            clk       => clk,
+            rst_n     => rst_n,
+            hold_en   => hu_hold_en,
+            instr_in  => ram_data_out,
+            pc_in     => if_pc,
+            valid_in  => if_valid_out,
+            instr_out => hold_instr,
+            pc_out    => hold_pc,
+            valid_out => hold_valid
+        );
+
+    ----------------------------------------------------------------------------
+    -- 5. Stage 2: ID
+    ----------------------------------------------------------------------------
+    u_stage_id : entity work.stage_id
+        port map (
+            clk              => clk,
+            rst_n            => rst_n,
+            ram_instr_in     => ram_data_out,
+            hold_instr_in    => hold_instr,
+            pc_in            => if_pc,
+            pc_plus1_in      => if_pc_plus1,
+            if_valid_in      => if_valid_out,
+            hold_valid_in    => hold_valid,
+            direct_instr     => hu_direct_instr,
+            id_flush         => id_flush_sig,
+            cu_valid_in      => hu_cu_valid_in,
+            intr_in          => intr_in,
+            pipeline_busy    => id_pipe_busy,
+            branch_taken     => ex2_branch_taken,
+            interrupt_in_mem => mem_is_interrupt,
+            rf_raddr1        => rf_raddr1,
+            rf_raddr2        => rf_raddr2,
+            rf_rdata1        => rf_rdata1,
+            rf_rdata2        => rf_rdata2,
+            in_port_data     => in_port,
+            read_data1_out   => id_read_data1,
+            read_data2_out   => id_read_data2,
+            imm_ext_out      => id_imm_ext,
+            pc_val_out       => id_pc_val,
+            write_addr_out   => id_write_addr,
+            rsrc1_addr_out   => id_rsrc1,
+            rsrc2_addr_out   => id_rsrc2,
+            reg_write        => id_reg_write,
+            mem_to_reg       => id_mem_to_reg,
+            mem_read         => id_mem_read,
+            mem_write        => id_mem_write,
+            mem_addr_sel     => id_mem_addr_sel,
+            mem_wdata_sel    => id_mem_wdata_sel,
+            sp_en            => id_sp_en,
+            sp_op            => id_sp_op,
+            alu_src          => id_alu_src,
+            alu_op           => id_alu_op,
+            flags_en         => id_flags_en,
+            jz               => id_jz,
+            jn               => id_jn,
+            jc               => id_jc,
+            call_instr       => id_call_instr,
+            store_flags      => id_store_flags,
+            preserve_flags   => id_pres_flags,
+            out_en           => id_out_en,
+            is_interrupt     => id_is_interrupt,
+            is_interrupt_sw  => id_is_int_sw,
+            is_interrupt_hw  => id_is_int_hw,
+            hw_PC_sel        => id_hw_pc_sel,
+            hw_last_instr    => id_hw_last_instr,
+            pc_src_int       => id_pc_src_int,
+            ret_rti_out      => id_is_ret,
+            is_swap_first    => id_is_swap_fst,
+            is_hlt           => id_is_hlt,
+            swap_active      => id_swap_active,
+            select_in        => id_select_in,
+            valid_out        => id_valid_out,
+            fetch_imm_out    => id_fetch_imm,
+            id_valid_raw     => id_valid_raw
+        );
+
+    ----------------------------------------------------------------------------
+    -- 6. ID/EX1 Pipeline Register
+    ----------------------------------------------------------------------------
+    u_reg_id_ex1 : entity work.reg_id_ex1
+        port map (
+            clk                => clk,
+            rst_n              => rst_n,
+            en                 => '1',
+            read_data1_in      => id_read_data1,
+            read_data2_in      => id_read_data2,
+            pc_val_in          => id_pc_val,
+            write_addr_in      => id_write_addr,
+            rsrc1_addr_in      => id_rsrc1,
+            rsrc2_addr_in      => id_rsrc2,
+            reg_write_in       => id_reg_write,
+            mem_to_reg_in      => id_mem_to_reg,
+            mem_read_in        => id_mem_read,
+            mem_write_in       => id_mem_write,
+            mem_addr_sel_in    => id_mem_addr_sel,
+            mem_wdata_sel_in   => id_mem_wdata_sel,
+            sp_en_in           => id_sp_en,
+            sp_op_in           => id_sp_op,
+            alu_src_in         => id_alu_src,
+            alu_op_in          => id_alu_op,
+            flag_en_in         => id_flags_en,
+            jz_in              => id_jz,
+            jn_in              => id_jn,
+            jc_in              => id_jc,
+            call_instr_in      => id_call_instr,
+            store_flags_in     => id_store_flags,
+            preserve_flags_in  => id_pres_flags,
+            out_en_in          => id_out_en,
+            swap_first_in      => id_is_swap_fst,
+            select_in_in       => id_select_in,
+            is_interrupt_in    => id_is_interrupt,
+            is_ret_in          => id_is_ret,
+            valid_in           => id_ex1_valid_in,
+            read_data1_out     => ex1_read_data1,
+            read_data2_out     => ex1_read_data2,
+            pc_val_out         => ex1_pc_val,
+            write_addr_out     => ex1_write_addr,
+            rsrc1_addr_out     => ex1_rsrc1,
+            rsrc2_addr_out     => ex1_rsrc2,
+            reg_write_out      => ex1_reg_write,
+            mem_to_reg_out     => ex1_mem_to_reg,
+            mem_read_out       => ex1_mem_read,
+            mem_write_out      => ex1_mem_write,
+            mem_addr_sel_out   => ex1_mem_addr_sel,
+            mem_wdata_sel_out  => ex1_mem_wdata_sel,
+            sp_en_out          => ex1_sp_en,
+            sp_op_out          => ex1_sp_op,
+            alu_src_out        => ex1_alu_src,
+            alu_op_out         => ex1_alu_op,
+            flag_en_out        => ex1_flag_en,
+            jz_out             => ex1_jz,
+            jn_out             => ex1_jn,
+            jc_out             => ex1_jc,
+            call_instr_out     => ex1_call_instr,
+            store_flags_out    => ex1_store_flags,
+            preserve_flags_out => ex1_pres_flags,
+            out_en_out         => ex1_out_en,
+            swap_first_out     => ex1_swap_first,
+            select_in_out      => ex1_select_in,
+            is_interrupt_out   => ex1_is_interrupt,
+            is_ret_out         => ex1_is_ret,
+            valid_out          => ex1_valid
+        );
+
+    ----------------------------------------------------------------------------
+    -- 7. Stage 3: EX1
+    ----------------------------------------------------------------------------
+    u_stage_ex1 : entity work.stage_ex1
+        port map (
+            read_data1_in => ex1_read_data1,
+            read_data2_in => ex1_read_data2,
+            imm_ext_in    => id_imm_ext, -- [ASK] 2-word imm from ID while word1 is in EX1
+            alu_src_in    => ex1_alu_src,
+            alu_op_in     => ex1_alu_op,
+            ccr_in        => ccr_reg_out,
+            fwd_a_sel     => fwd_a_sel,
+            fwd_b_sel     => fwd_b_sel,
+            ex2_alu1_val  => ex2_alu1_val,
+            mem_alu1_val  => mem_alu1_val,
+            wb_data_val   => wb_rf_wdata,
+            alu1_res_out  => ex1_alu1_res,
+            fwd_b_data    => ex1_fwd_b_data,
+            flags_out     => ex1_flags_out
+        );
+
+    ----------------------------------------------------------------------------
+    -- 8. Flag Register (CCR) [ASK: confirm stage placement & clear_flags source]
+    ----------------------------------------------------------------------------
+    u_flag_reg : entity work.flag_reg
+        port map (
+            clk            => clk,
+            rst_n          => rst_n,
+            valid_in       => ex1_valid,
+            flags_in       => ex1_flags_out,
+            flag_en        => ex1_flag_en,
+            clear_flags    => flag_clear_vec,
+            store_flags    => ex1_store_flags,
+            preserve_flags => ex1_pres_flags,
+            ccr_out        => ccr_reg_out
+        );
+
+    ----------------------------------------------------------------------------
+    -- 9. EX1/EX2 Pipeline Register
+    ----------------------------------------------------------------------------
+    u_reg_ex1_ex2 : entity work.reg_ex1_ex2
+        port map (
+            clk                => clk,
+            rst_n              => rst_n,
+            en                 => '1',
+            alu1_val_in        => ex1_alu1_res,
+            read_data2_in      => ex1_fwd_b_data,
+            pc_val_in          => ex1_pc_val,
+            write_addr_in      => ex1_write_addr,
+            rsrc2_addr_in      => ex1_rsrc2,
+            reg_write_in       => ex1_reg_write,
+            mem_to_reg_in      => ex1_mem_to_reg,
+            mem_read_in        => ex1_mem_read,
+            mem_write_in       => ex1_mem_write,
+            mem_addr_sel_in    => ex1_mem_addr_sel,
+            mem_wdata_sel_in   => ex1_mem_wdata_sel,
+            sp_en_in           => ex1_sp_en,
+            sp_op_in           => ex1_sp_op,
+            flag_en_in         => ex1_flag_en,
+            jz_in              => ex1_jz,
+            jn_in              => ex1_jn,
+            jc_in              => ex1_jc,
+            call_instr_in      => ex1_call_instr,
+            store_flags_in     => ex1_store_flags,
+            preserve_flags_in  => ex1_pres_flags,
+            out_en_in          => ex1_out_en,
+            swap_first_in      => ex1_swap_first,
+            is_interrupt_in    => ex1_is_interrupt,
+            is_ret_in          => ex1_is_ret,
+            valid_in           => ex1_ex2_valid_in,
+            alu1_val_out       => ex2_alu1_val,
+            read_data2_out     => ex2_read_data2,
+            pc_val_out         => ex2_pc_val,
+            write_addr_out     => ex2_write_addr,
+            rsrc2_addr_out     => ex2_rsrc2,
+            reg_write_out      => ex2_reg_write,
+            mem_to_reg_out     => ex2_mem_to_reg,
+            mem_read_out       => ex2_mem_read,
+            mem_write_out      => ex2_mem_write,
+            mem_addr_sel_out   => ex2_mem_addr_sel,
+            mem_wdata_sel_out  => ex2_mem_wdata_sel,
+            sp_en_out          => ex2_sp_en,
+            sp_op_out          => ex2_sp_op,
+            flag_en_out        => ex2_flag_en,
+            jz_out             => ex2_jz,
+            jn_out             => ex2_jn,
+            jc_out             => ex2_jc,
+            call_instr_out     => ex2_call_instr,
+            store_flags_out    => ex2_store_flags,
+            preserve_flags_out => ex2_pres_flags,
+            out_en_out         => ex2_out_en,
+            swap_first_out     => ex2_swap_first,
+            is_interrupt_out   => ex2_is_interrupt,
+            is_ret_out         => ex2_is_ret,
+            valid_out          => ex2_valid
+        );
+
+    ----------------------------------------------------------------------------
+    -- 10. Stage 4: EX2
+    ----------------------------------------------------------------------------
+    u_stage_ex2 : entity work.stage_ex2
+        port map (
+            clk           => clk,
+            rst_n         => rst_n,
+            valid_in      => ex2_valid,
+            read_data2_in => ex2_read_data2,
+            imm_ext_in    => ex2_imm_ext_sig, -- [ASK] missing imm_ext in reg_ex1_ex2
+            flags_alu1_in => ex2_flags_alu1,  -- [ASK] missing flags_alu1 in reg_ex1_ex2
+            jz_in         => ex2_jz,
+            jn_in         => ex2_jn,
+            jc_in         => ex2_jc,
+            call_instr_in => ex2_call_instr,
+            fwd_c_sel     => fwd_c_sel,
+            mem_alu1_val  => mem_alu1_val,
+            wb_data_val   => wb_rf_wdata,
+            eff_addr_out  => ex2_eff_addr,
+            ccr_out       => ex2_ccr_out,
+            branch_taken  => ex2_branch_taken,
+            branch_target => ex2_branch_target
+        );
+
+    ----------------------------------------------------------------------------
+    -- 11. EX2/MEM Pipeline Register
+    ----------------------------------------------------------------------------
+    u_reg_ex2_mem : entity work.reg_ex2_mem
+        port map (
+            clk               => clk,
+            rst_n             => rst_n,
+            en                => '1',
+            alu1_val_in       => ex2_alu1_val,
+            eff_addr_in       => ex2_eff_addr_32,
+            pc_val_in         => ex2_pc_val,
+            write_addr_in     => ex2_write_addr,
+            reg_write_in      => ex2_reg_write,
+            mem_to_reg_in     => ex2_mem_to_reg,
+            mem_read_in       => ex2_mem_read,
+            mem_write_in      => ex2_mem_write,
+            mem_addr_sel_in   => ex2_mem_addr_sel,
+            mem_wdata_sel_in  => ex2_mem_wdata_sel,
+            sp_en_in          => ex2_sp_en,
+            sp_op_in          => ex2_sp_op,
+            out_en_in         => ex2_out_en,
+            is_interrupt_in   => ex2_is_interrupt,
+            is_ret_in         => ex2_is_ret,
+            valid_in          => ex2_valid,
+            alu1_val_out      => mem_alu1_val,
+            eff_addr_out      => mem_eff_addr,
+            pc_val_out        => mem_pc_val,
+            write_addr_out    => mem_write_addr,
+            reg_write_out     => mem_reg_write,
+            mem_to_reg_out    => mem_to_reg_mem,
+            mem_read_out      => mem_read_mem,
+            mem_write_out     => mem_write_mem,
+            mem_addr_sel_out  => mem_addr_sel_mem,
+            mem_wdata_sel_out => mem_wdata_sel_mem,
+            sp_en_out         => mem_sp_en,
+            sp_op_out         => mem_sp_op,
+            out_en_out        => mem_out_en,
+            is_interrupt_out  => mem_is_interrupt,
+            is_ret_out        => mem_is_ret,
+            valid_out         => mem_valid
+        );
+
+    ----------------------------------------------------------------------------
+    -- 12. Stage 5: MEM
+    ----------------------------------------------------------------------------
+    u_stage_mem : entity work.stage_mem
+        port map (
+            clk              => clk,
+            rst_n            => rst_n,
+            valid_in         => mem_valid,
+            int_save_pc      => mem_is_interrupt,
+            is_call          => mem_is_call,     -- [ASK] unused inside stage_mem
+            mem_read_in      => mem_read_mem,
+            mem_write_in     => mem_write_mem,
+            mem_addr_sel_in  => mem_addr_sel_mem,
+            mem_wdata_sel_in => mem_wdata_sel_mem,
+            hw_rst_sel       => mem_hw_rst_sel,  -- [ASK] driver undefined
+            sp_en_in         => mem_sp_en,
+            sp_op_in         => mem_sp_op,
+            alu1_val_in      => mem_alu1_val,
+            eff_addr_in      => mem_eff_addr,
+            pc_val_in        => mem_pc_val,
+            if_pc_in         => if_pc,
+            ram_we_out       => ram_we,
+            ram_addr_out     => ram_addr,
+            ram_wdata_out    => ram_wdata,
+            mem_busy_out     => mem_busy
+        );
+
+    ----------------------------------------------------------------------------
+    -- 13. MEM/WB Pipeline Register
+    ----------------------------------------------------------------------------
+    u_reg_mem_wb : entity work.reg_mem_wb
+        port map (
+            clk            => clk,
+            rst_n          => rst_n,
+            alu1_val_in    => mem_alu1_val,
+            write_addr_in  => mem_write_addr,
+            reg_write_in   => mem_reg_write,
+            mem_to_reg_in  => mem_to_reg_mem,
+            out_en_in      => mem_out_en,
+            is_ret_in      => mem_is_ret,
+            valid_in       => mem_valid,
+            alu1_val_out   => wb_alu1_val,
+            write_addr_out => wb_write_addr,
+            reg_write_out  => wb_reg_write,
+            mem_to_reg_out => wb_mem_to_reg,
+            out_en_out     => wb_out_en,
+            is_ret_out     => wb_is_ret,
+            valid_out      => wb_valid
+        );
+
+    ----------------------------------------------------------------------------
+    -- 14. Stage 6: WB
+    ----------------------------------------------------------------------------
+    u_stage_wb : entity work.stage_wb
+        port map (
+            clk           => clk,
+            rst_n         => rst_n,
+            valid_in      => wb_valid,
+            reg_write_in  => wb_reg_write,
+            mem_to_reg_in => wb_mem_to_reg,
+            out_en_in     => wb_out_en,
+            alu1_val_in   => wb_alu1_val,
+            mem_data_in   => ram_data_out,
+            write_addr_in => wb_write_addr,
+            rf_we_out     => wb_rf_we,
+            rf_waddr_out  => wb_rf_waddr,
+            rf_wdata_out  => wb_rf_wdata,
+            out_port      => out_port
+        );
+
+    ----------------------------------------------------------------------------
+    -- 15. Forwarding Unit
+    ----------------------------------------------------------------------------
+    u_forwarding_unit : entity work.forwarding_unit
+        port map (
+            id_ex1_rsrc1          => ex1_rsrc1,
+            id_ex1_rsrc2          => ex1_rsrc2,
+            id_ex1_alu_src        => ex1_alu_src,
+            id_ex1_is_swap_second => ex1_is_swap_snd, -- [ASK]
+            ex1_ex2_valid         => ex2_valid,
+            ex1_ex2_regwr         => ex2_reg_write,
+            ex1_ex2_mem_read      => ex2_mem_read,
+            ex1_ex2_rdst          => ex2_write_addr,
+            ex1_ex2_rsrc2         => ex2_rsrc2,
+            ex1_ex2_is_swap_first => ex2_swap_first,
+            ex2_mem_valid         => mem_valid,
+            ex2_mem_regwr         => mem_reg_write,
+            ex2_mem_mem_read      => mem_read_mem,
+            ex2_mem_rdst          => mem_write_addr,
+            mem_wb_valid          => wb_valid,
+            mem_wb_regwr          => wb_reg_write,
+            mem_wb_rdst           => wb_write_addr,
+            fwd_a_sel             => fwd_a_sel,
+            fwd_b_sel             => fwd_b_sel,
+            fwd_c_sel             => fwd_c_sel
+        );
+
+    ----------------------------------------------------------------------------
+    -- 16. Hazard Detection Unit (uses hazard_unit.vhd, NOT hazardadham.vhd)
+    ----------------------------------------------------------------------------
+    u_hazard_unit : entity work.hazard_unit
+        port map (
+            clk               => clk,
+            rst_n             => rst_n,
+            mem_busy          => mem_busy,
+            fetch_imm         => id_fetch_imm,
+            is_hlt            => id_is_hlt,
+            is_interrupt_SW   => id_is_int_sw,
+            is_interrupt_HW   => id_is_int_hw,
+            is_swap_first     => id_is_swap_fst,
+            pc_src_interrupt  => id_pc_src_int,
+            RTI_ret           => hu_rti_ret,
+            wb_is_ret         => wb_is_ret_gated,
+            branch_taken      => ex2_branch_taken,
+            id_rsrc1          => id_rsrc1,
+            id_rsrc2          => id_rsrc2,
+            ex1_mem_read      => hu_ex1_mem_read,
+            ex1_rdst          => ex1_write_addr,
+            ex2_mem_read      => hu_ex2_mem_read,
+            ex2_rdst          => ex2_write_addr,
+            pc_write          => hu_pc_write,
+            pc_src            => hu_pc_src,
+            hold_en           => hu_hold_en,
+            direct_instr      => hu_direct_instr,
+            cu_valid_in       => hu_cu_valid_in,
+            id_ex1_valid_out  => hu_id_ex1_valid,
+            ex1_ex2_valid_out => hu_ex1_ex2_valid
+        );
+
+end architecture structural;
+
+=== ram_m10k.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : ram_m10k.vhd
+-- Description : Unified 4096 x 32-bit Synchronous M10K Memory (Von-Neumann).
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity ram_m10k is
+    generic (
+        INIT_FILE : string := "program.mem"
+    );
+    port (
+        clk      : in  std_logic;
+        we       : in  std_logic;
+        addr     : in  std_logic_vector(11 downto 0);
+        data_in  : in  std_logic_vector(31 downto 0);
+        data_out : out std_logic_vector(31 downto 0)
+    );
+end entity ram_m10k;
+
+architecture rtl of ram_m10k is
+    type ram is array (0 to 4095) of std_logic_vector(31 downto 0);
+    signal  ram1 :ram :=(others=>(others=>'0'));
+begin
+    process(clk) begin
+        if(rising_edge(clk))then
+            if(we='1')then
+                ram1(to_integer(unsigned(addr)))<=data_in;
+            else
+                data_out<=ram1(to_integer(unsigned(addr)));
+            end if;
+        end if;
+    end process;
+end architecture rtl;
+
+=== reg_ex1_ex2.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : reg_ex1_ex2.vhd
+-- Description : EX1/EX2 Pipeline Register â€” Total = 104 bits
+--               Data (82 bits) + Control (22 bits).
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use work.pkg_cpu.all;
+
+entity reg_ex1_ex2 is
+    port (
+        clk                : in  std_logic;
+        rst_n              : in  std_logic;
+        en                 : in  std_logic;
+        -- Data Inputs (82 bits)
+        alu1_val_in        : in  std_logic_vector(31 downto 0);
+        read_data2_in      : in  std_logic_vector(31 downto 0);
+        pc_val_in          : in  std_logic_vector(11 downto 0);
+        write_addr_in      : in  std_logic_vector(2 downto 0);
+        rsrc2_addr_in      : in  std_logic_vector(2 downto 0);
+        -- Control Inputs (22 bits)
+        reg_write_in       : in  std_logic;
+        mem_to_reg_in      : in  std_logic;
+        mem_read_in        : in  std_logic;
+        mem_write_in       : in  std_logic;
+        mem_addr_sel_in    : in  std_logic_vector(2 downto 0);
+        mem_wdata_sel_in   : in  std_logic_vector(1 downto 0);
+        sp_en_in           : in  std_logic;
+        sp_op_in           : in  std_logic;
+        flag_en_in         : in  std_logic;
+        jz_in              : in  std_logic;
+        jn_in              : in  std_logic;
+        jc_in              : in  std_logic;
+        call_instr_in      : in  std_logic;
+        store_flags_in     : in  std_logic;
+        preserve_flags_in  : in  std_logic;
+        out_en_in          : in  std_logic;
+        swap_first_in      : in  std_logic;
+        is_interrupt_in    : in  std_logic;
+        is_ret_in          : in  std_logic;
+        valid_in           : in  std_logic;
+        -- Data Outputs (82 bits)
+        alu1_val_out       : out std_logic_vector(31 downto 0);
+        read_data2_out     : out std_logic_vector(31 downto 0);
+        pc_val_out         : out std_logic_vector(11 downto 0);
+        write_addr_out     : out std_logic_vector(2 downto 0);
+        rsrc2_addr_out     : out std_logic_vector(2 downto 0);
+        -- Control Outputs (22 bits)
+        reg_write_out      : out std_logic;
+        mem_to_reg_out     : out std_logic;
+        mem_read_out       : out std_logic;
+        mem_write_out      : out std_logic;
+        mem_addr_sel_out   : out std_logic_vector(2 downto 0);
+        mem_wdata_sel_out  : out std_logic_vector(1 downto 0);
+        sp_en_out          : out std_logic;
+        sp_op_out          : out std_logic;
+        flag_en_out        : out std_logic;
+        jz_out             : out std_logic;
+        jn_out             : out std_logic;
+        jc_out             : out std_logic;
+        call_instr_out     : out std_logic;
+        store_flags_out    : out std_logic;
+        preserve_flags_out : out std_logic;
+        out_en_out         : out std_logic;
+        swap_first_out     : out std_logic;
+        is_interrupt_out   : out std_logic;
+        is_ret_out         : out std_logic;
+        ex1_ex2_is_swap_first :out std_logic;
+        valid_out          : out std_logic
+    );
+end entity reg_ex1_ex2;
+
+architecture rtl of reg_ex1_ex2 is
+begin
+    process(clk, rst_n)
+    begin
+        if rst_n = '0' then
+            alu1_val_out       <= (others => '0');
+            read_data2_out     <= (others => '0');
+            pc_val_out         <= (others => '0');
+            write_addr_out     <= (others => '0');
+            rsrc2_addr_out     <= (others => '0');
+            reg_write_out      <= '0';
+            mem_to_reg_out     <= '0';
+            mem_read_out       <= '0';
+            mem_write_out      <= '0';
+            mem_addr_sel_out   <= MADDR_PC;
+            mem_wdata_sel_out  <= "00";
+            sp_en_out          <= '0';
+            sp_op_out          <= '0';
+            flag_en_out        <= '0';
+            jz_out             <= '0';
+            jn_out             <= '0';
+            jc_out             <= '0';
+            call_instr_out     <= '0';
+            store_flags_out    <= '0';
+            preserve_flags_out <= '0';
+            out_en_out         <= '0';
+            swap_first_out     <= '0';
+            is_interrupt_out   <= '0';
+            is_ret_out         <= '0';
+            valid_out          <= '0';
+        elsif rising_edge(clk) then
+            if en = '1' then
+                alu1_val_out       <= alu1_val_in;
+                read_data2_out     <= read_data2_in;
+                pc_val_out         <= pc_val_in;
+                write_addr_out     <= write_addr_in;
+                rsrc2_addr_out     <= rsrc2_addr_in;
+                reg_write_out      <= reg_write_in;
+                mem_to_reg_out     <= mem_to_reg_in;
+                mem_read_out       <= mem_read_in;
+                mem_write_out      <= mem_write_in;
+                mem_addr_sel_out   <= mem_addr_sel_in;
+                mem_wdata_sel_out  <= mem_wdata_sel_in;
+                sp_en_out          <= sp_en_in;
+                sp_op_out          <= sp_op_in;
+                flag_en_out        <= flag_en_in;
+                jz_out             <= jz_in;
+                jn_out             <= jn_in;
+                jc_out             <= jc_in;
+                call_instr_out     <= call_instr_in;
+                store_flags_out    <= store_flags_in;
+                preserve_flags_out <= preserve_flags_in;
+                out_en_out         <= out_en_in;
+                swap_first_out     <= swap_first_in;
+                is_interrupt_out   <= is_interrupt_in;
+                is_ret_out         <= is_ret_in;
+                valid_out          <= valid_in;
+            end if;
+        end if;
+    end process;
+end architecture rtl;
+
+=== reg_ex2_mem.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : reg_ex2_mem.vhd
+-- Description : EX2/MEM Pipeline Register â€” Total = 91 bits
+--               Data (79 bits) + Control (12 bits).
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use work.pkg_cpu.all;
+
+entity reg_ex2_mem is
+    port (
+        clk               : in  std_logic;
+        rst_n             : in  std_logic;
+        en                : in  std_logic;
+        -- Data Inputs (79 bits)
+        alu1_val_in       : in  std_logic_vector(31 downto 0);
+        eff_addr_in       : in  std_logic_vector(31 downto 0);
+        pc_val_in         : in  std_logic_vector(11 downto 0);
+        write_addr_in     : in  std_logic_vector(2 downto 0);
+        -- Control Inputs (12 bits)
+        reg_write_in      : in  std_logic;
+        mem_to_reg_in     : in  std_logic;
+        mem_read_in       : in  std_logic;
+        mem_write_in      : in  std_logic;
+        mem_addr_sel_in   : in  std_logic_vector(2 downto 0);
+        mem_wdata_sel_in  : in  std_logic_vector(1 downto 0);
+        sp_en_in          : in  std_logic;
+        sp_op_in          : in  std_logic;
+        out_en_in         : in  std_logic;
+        is_interrupt_in   : in  std_logic;
+        is_ret_in         : in  std_logic;
+        valid_in          : in  std_logic;
+        -- Data Outputs (79 bits)
+        alu1_val_out      : out std_logic_vector(31 downto 0);
+        eff_addr_out      : out std_logic_vector(31 downto 0);
+        pc_val_out        : out std_logic_vector(11 downto 0);
+        write_addr_out    : out std_logic_vector(2 downto 0);
+        -- Control Outputs (12 bits)
+        reg_write_out     : out std_logic;
+        mem_to_reg_out    : out std_logic;
+        mem_read_out      : out std_logic;
+        mem_write_out     : out std_logic;
+        mem_addr_sel_out  : out std_logic_vector(2 downto 0);
+        mem_wdata_sel_out : out std_logic_vector(1 downto 0);
+        sp_en_out         : out std_logic;
+        sp_op_out         : out std_logic;
+        out_en_out        : out std_logic;
+        is_interrupt_out  : out std_logic;
+        is_ret_out        : out std_logic;
+        valid_out         : out std_logic
+    );
+end entity reg_ex2_mem;
+
+architecture rtl of reg_ex2_mem is
+begin
+    process(clk, rst_n)
+    begin
+        if rst_n = '0' then
+            alu1_val_out      <= (others => '0');
+            eff_addr_out      <= (others => '0');
+            pc_val_out        <= (others => '0');
+            write_addr_out    <= (others => '0');
+            reg_write_out     <= '0';
+            mem_to_reg_out    <= '0';
+            mem_read_out      <= '0';
+            mem_write_out     <= '0';
+            mem_addr_sel_out  <= MADDR_PC;
+            mem_wdata_sel_out <= "00";
+            sp_en_out         <= '0';
+            sp_op_out         <= '0';
+            out_en_out        <= '0';
+            is_interrupt_out  <= '0';
+            is_ret_out        <= '0';
+            valid_out         <= '0';
+        elsif rising_edge(clk) then
+            if en = '1' then
+                alu1_val_out      <= alu1_val_in;
+                eff_addr_out      <= eff_addr_in;
+                pc_val_out        <= pc_val_in;
+                write_addr_out    <= write_addr_in;
+                reg_write_out     <= reg_write_in;
+                mem_to_reg_out    <= mem_to_reg_in;
+                mem_read_out      <= mem_read_in;
+                mem_write_out     <= mem_write_in;
+                mem_addr_sel_out  <= mem_addr_sel_in;
+                mem_wdata_sel_out <= mem_wdata_sel_in;
+                sp_en_out         <= sp_en_in;
+                sp_op_out         <= sp_op_in;
+                out_en_out        <= out_en_in;
+                is_interrupt_out  <= is_interrupt_in;
+                is_ret_out        <= is_ret_in;
+                valid_out         <= valid_in;
+            end if;
+        end if;
+    end process;
+end architecture rtl;
+
+=== reg_file.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : reg_file.vhd
+-- Owner       : [P2] Member 2
+-- Description : 8 x 32-bit Register File with 2 read ports, 1 write port, and WB->ID bypass.
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity reg_file is
+  port (
+    clk        : in std_logic;
+    rst_n      : in std_logic;
+    reg_write  : in std_logic; -- enable signal from the control unit
+    read_addr1 : in std_logic_vector(2 downto 0);
+    read_addr2 : in std_logic_vector(2 downto 0);
+    write_addr : in std_logic_vector(2 downto 0);
+    write_data : in std_logic_vector(31 downto 0);
+    read_data1 : out std_logic_vector(31 downto 0);
+    read_data2 : out std_logic_vector(31 downto 0)
+  );
+end entity reg_file;
+
+architecture rtl of reg_file is
+
+  type regs_array is array(0 to 7) of std_logic_vector(31 downto 0);
+  signal regs : regs_array;
+
+begin
+  -- TODO [P2]: Implement 8x32 register array + internal WB -> ID bypass
+
+  process (clk, rst_n)
+  begin
+    if (rst_n = '0') then
+      regs <= (others => (others => '0'));
+    elsif (rising_edge(clk)) then
+      if (reg_write = '1') then
+        regs(to_integer(unsigned(write_addr))) <= write_data;
+      end if;
+    end if;
+  end process;
+  read_data1 <= write_data when (reg_write = '1' and read_addr1 = write_addr)
+    else
+    regs(to_integer(unsigned(read_addr1)));
+
+  read_data2 <= write_data when (reg_write = '1' and read_addr2 = write_addr)
+    else
+    regs(to_integer(unsigned(read_addr2)));
+end architecture rtl;
+
+=== reg_hold.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : reg_hold.vhd
+-- Description : Hold_Reg (IF -> ID Parallel Holding Register) â€” Total = 45 bits
+--               32-bit instr_registered + 12-bit PC_registered + 1-bit Valid.
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use work.pkg_cpu.all;
+
+entity reg_hold is
+    port (
+        clk       : in  std_logic;
+        rst_n     : in  std_logic;
+        hold_en   : in  std_logic;
+        instr_in  : in  std_logic_vector(31 downto 0);
+        pc_in     : in  std_logic_vector(11 downto 0);
+        valid_in  : in  std_logic;
+        instr_out : out std_logic_vector(31 downto 0);
+        pc_out    : out std_logic_vector(11 downto 0);
+        valid_out : out std_logic
+    );
+end entity reg_hold;
+
+architecture rtl of reg_hold is
+begin
+    process(clk, rst_n)
+    begin
+        if rst_n = '0' then
+            instr_out <= (others => '0');
+            pc_out    <= (others => '0');
+            valid_out <= '0';
+        elsif rising_edge(clk) then
+            if hold_en = '1' then
+                instr_out <= instr_in;
+                pc_out    <= pc_in;
+                valid_out <= valid_in;
+            end if;
+        end if;
+    end process;
+end architecture rtl;
+
+=== reg_id_ex1.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : reg_id_ex1.vhd
+-- Description : ID/EX1 Pipeline Register â€” Total = 113 bits
+--               Data (85 bits) + Control (28 bits).
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use work.pkg_cpu.all;
+
+entity reg_id_ex1 is
+    port (
+        clk                : in  std_logic;
+        rst_n              : in  std_logic;
+        en                 : in  std_logic;
+        -- Data Inputs (85 bits)
+        read_data1_in      : in  std_logic_vector(31 downto 0);
+        read_data2_in      : in  std_logic_vector(31 downto 0);
+        pc_val_in          : in  std_logic_vector(11 downto 0);
+        write_addr_in      : in  std_logic_vector(2 downto 0);
+        rsrc1_addr_in      : in  std_logic_vector(2 downto 0);
+        rsrc2_addr_in      : in  std_logic_vector(2 downto 0);
+        -- Control Inputs (28 bits)
+        reg_write_in       : in  std_logic;
+        mem_to_reg_in      : in  std_logic;
+        mem_read_in        : in  std_logic;
+        mem_write_in       : in  std_logic;
+        mem_addr_sel_in    : in  std_logic_vector(2 downto 0);
+        mem_wdata_sel_in   : in  std_logic_vector(1 downto 0);
+        sp_en_in           : in  std_logic;
+        sp_op_in           : in  std_logic;
+        alu_src_in         : in  std_logic;
+        alu_op_in          : in  std_logic_vector(3 downto 0);
+        flag_en_in         : in  std_logic;
+        jz_in              : in  std_logic;
+        jn_in              : in  std_logic;
+        jc_in              : in  std_logic;
+        call_instr_in      : in  std_logic;
+        store_flags_in     : in  std_logic;
+        preserve_flags_in  : in  std_logic;
+        out_en_in          : in  std_logic;
+        swap_first_in      : in  std_logic;
+        select_in_in       : in  std_logic;
+        is_interrupt_in    : in  std_logic;
+        is_ret_in          : in  std_logic;
+        valid_in           : in  std_logic;
+        -- Data Outputs (85 bits)
+        read_data1_out     : out std_logic_vector(31 downto 0);
+        read_data2_out     : out std_logic_vector(31 downto 0);
+        pc_val_out         : out std_logic_vector(11 downto 0);
+        write_addr_out     : out std_logic_vector(2 downto 0);
+        rsrc1_addr_out     : out std_logic_vector(2 downto 0);
+        rsrc2_addr_out     : out std_logic_vector(2 downto 0);
+        -- Control Outputs (28 bits)
+        reg_write_out      : out std_logic;
+        mem_to_reg_out     : out std_logic;
+        mem_read_out       : out std_logic;
+        mem_write_out      : out std_logic;
+        mem_addr_sel_out   : out std_logic_vector(2 downto 0);
+        mem_wdata_sel_out  : out std_logic_vector(1 downto 0);
+        sp_en_out          : out std_logic;
+        sp_op_out          : out std_logic;
+        alu_src_out        : out std_logic;
+        alu_op_out         : out std_logic_vector(3 downto 0);
+        flag_en_out        : out std_logic;
+        jz_out             : out std_logic;
+        jn_out             : out std_logic;
+        jc_out             : out std_logic;
+        call_instr_out     : out std_logic;
+        store_flags_out    : out std_logic;
+        preserve_flags_out : out std_logic;
+        out_en_out         : out std_logic;
+        swap_first_out     : out std_logic;
+        select_in_out      : out std_logic;
+        is_interrupt_out   : out std_logic;
+        is_ret_out         : out std_logic;
+        valid_out          : out std_logic
+    );
+end entity reg_id_ex1;
+
+architecture rtl of reg_id_ex1 is
+begin
+    process(clk, rst_n)
+    begin
+        if rst_n = '0' then
+            read_data1_out     <= (others => '0');
+            read_data2_out     <= (others => '0');
+            pc_val_out         <= (others => '0');
+            write_addr_out     <= (others => '0');
+            rsrc1_addr_out     <= (others => '0');
+            rsrc2_addr_out     <= (others => '0');
+            reg_write_out      <= '0';
+            mem_to_reg_out     <= '0';
+            mem_read_out       <= '0';
+            mem_write_out      <= '0';
+            mem_addr_sel_out   <= MADDR_PC;
+            mem_wdata_sel_out  <= "00";
+            sp_en_out          <= '0';
+            sp_op_out          <= '0';
+            alu_src_out        <= '0';
+            alu_op_out         <= ALU_NOP;
+            flag_en_out        <= '0';
+            jz_out             <= '0';
+            jn_out             <= '0';
+            jc_out             <= '0';
+            call_instr_out     <= '0';
+            store_flags_out    <= '0';
+            preserve_flags_out <= '0';
+            out_en_out         <= '0';
+            swap_first_out     <= '0';
+            select_in_out      <= '0';
+            is_interrupt_out   <= '0';
+            is_ret_out         <= '0';
+            valid_out          <= '0';
+        elsif rising_edge(clk) then
+            if en = '1' then
+                read_data1_out     <= read_data1_in;
+                read_data2_out     <= read_data2_in;
+                pc_val_out         <= pc_val_in;
+                write_addr_out     <= write_addr_in;
+                rsrc1_addr_out     <= rsrc1_addr_in;
+                rsrc2_addr_out     <= rsrc2_addr_in;
+                reg_write_out      <= reg_write_in;
+                mem_to_reg_out     <= mem_to_reg_in;
+                mem_read_out       <= mem_read_in;
+                mem_write_out      <= mem_write_in;
+                mem_addr_sel_out   <= mem_addr_sel_in;
+                mem_wdata_sel_out  <= mem_wdata_sel_in;
+                sp_en_out          <= sp_en_in;
+                sp_op_out          <= sp_op_in;
+                alu_src_out        <= alu_src_in;
+                alu_op_out         <= alu_op_in;
+                flag_en_out        <= flag_en_in;
+                jz_out             <= jz_in;
+                jn_out             <= jn_in;
+                jc_out             <= jc_in;
+                call_instr_out     <= call_instr_in;
+                store_flags_out    <= store_flags_in;
+                preserve_flags_out <= preserve_flags_in;
+                out_en_out         <= out_en_in;
+                swap_first_out     <= swap_first_in;
+                select_in_out      <= select_in_in;
+                is_interrupt_out   <= is_interrupt_in;
+                is_ret_out         <= is_ret_in;
+                valid_out          <= valid_in;
+            end if;
+        end if;
+    end process;
+end architecture rtl;
+
+=== reg_mem_wb.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : reg_mem_wb.vhd
+-- Description : MEM/WB Pipeline Register â€” Total = 39 bits
+--               Data (35 bits) + Control (4 bits).
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use work.pkg_cpu.all;
+
+entity reg_mem_wb is
+    port (
+        clk            : in  std_logic;
+        rst_n          : in  std_logic;
+        -- Data Inputs (35 bits)
+        alu1_val_in    : in  std_logic_vector(31 downto 0);
+        write_addr_in  : in  std_logic_vector(2 downto 0);
+        -- Control Inputs (4 bits)
+        reg_write_in   : in  std_logic;
+        mem_to_reg_in  : in  std_logic;
+        out_en_in      : in  std_logic;
+        is_ret_in      : in  std_logic;
+        valid_in       : in  std_logic;
+        -- Data Outputs (35 bits)
+        alu1_val_out   : out std_logic_vector(31 downto 0);
+        write_addr_out : out std_logic_vector(2 downto 0);
+        -- Control Outputs (4 bits)
+        reg_write_out  : out std_logic;
+        mem_to_reg_out : out std_logic;
+        out_en_out     : out std_logic;
+        is_ret_out     : out std_logic;
+        valid_out      : out std_logic
+    );
+end entity reg_mem_wb;
+
+architecture rtl of reg_mem_wb is
+begin
+    process(clk, rst_n)
+    begin
+        if rst_n = '0' then
+            alu1_val_out   <= (others => '0');
+            write_addr_out <= (others => '0');
+            reg_write_out  <= '0';
+            mem_to_reg_out <= '0';
+            out_en_out     <= '0';
+            is_ret_out     <= '0';
+            valid_out      <= '0';
+        elsif rising_edge(clk) then
+            alu1_val_out   <= alu1_val_in;
+            write_addr_out <= write_addr_in;
+            reg_write_out  <= reg_write_in;
+            mem_to_reg_out <= mem_to_reg_in;
+            out_en_out     <= out_en_in;
+            is_ret_out     <= is_ret_in;
+            valid_out      <= valid_in;
+        end if;
+    end process;
+end architecture rtl;
+
+=== sign_extend.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : sign_extend.vhd
+-- Owner       : [P2] Member 2
+-- Description : Sign-extends 16-bit immediate / offset to 32 bits.
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity sign_extend is
+  port (
+imm_in  : in std_logic_vector(15 downto 0);
+imm_out : out std_logic_vector(31 downto 0)
+  );
+end entity sign_extend;
+
+architecture rtl of sign_extend is
+begin
+  -- TODO [P2]: Implement 16-bit to 32-bit sign extension
+  imm_out <= (31 downto 16 => imm_in(15)) & imm_in;
+end architecture rtl;
+
+=== sp_unit.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : sp_unit.vhd
+-- Description : 12-bit Stack Pointer initialized to 4095 (0xFFF) with SP +/- 1.
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity sp_unit is
+  port (
+    clk      : in std_logic;
+    rst_n    : in std_logic;
+    sp_en    : in std_logic;
+    sp_op    : in std_logic;
+    sp_out   : out std_logic_vector(31 downto 0);
+    sp_plus1 : out std_logic_vector(31 downto 0)
+  );
+end entity sp_unit;
+
+architecture rtl of sp_unit is
+  signal sp_reg : unsigned(31 downto 0);
+begin
+  sp_out   <= std_logic_vector(sp_reg);
+  sp_plus1 <= std_logic_vector(sp_reg + 1);
+  process (clk, rst_n)begin
+    if (rst_n = '0') then
+      sp_reg <= x"00000FFF";
+    elsif (rising_edge(clk)) then
+
+      if (sp_en = '1' and sp_op = '1') then
+        sp_reg <= sp_reg + 1;
+      elsif (sp_en = '1' and sp_op = '0') then
+        sp_reg <= sp_reg - 1;
+      end if;
+
+    end if;
+  end process;
+end architecture rtl;
+
+=== stage_ex1.vhd ===
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity stage_ex1 is
+    port (
+        read_data1_in : in  std_logic_vector(31 downto 0);
+        read_data2_in : in  std_logic_vector(31 downto 0);
+        imm_ext_in    : in  std_logic_vector(31 downto 0);
+        alu_src_in    : in  std_logic;
+        alu_op_in     : in  std_logic_vector(3 downto 0);
+        ccr_in        : in  std_logic_vector(2 downto 0);
+        fwd_a_sel     : in  std_logic_vector(1 downto 0);
+        fwd_b_sel     : in  std_logic_vector(1 downto 0);
+        ex2_alu1_val  : in  std_logic_vector(31 downto 0);
+        mem_alu1_val  : in  std_logic_vector(31 downto 0);
+        wb_data_val   : in  std_logic_vector(31 downto 0);
+        alu1_res_out  : out std_logic_vector(31 downto 0);
+        fwd_b_data    : out std_logic_vector(31 downto 0);
+        flags_out     : out std_logic_vector(2 downto 0)
+    );
+end entity stage_ex1;
+
+architecture rtl of stage_ex1 is
+
+    signal forward_a : std_logic_vector(31 downto 0);
+    signal forward_b : std_logic_vector(31 downto 0);
+    signal alu_b     : std_logic_vector(31 downto 0);
+
+begin
+
+    -- Forward A MUX
+    with fwd_a_sel select
+        forward_a <=
+            read_data1_in when "00",
+            wb_data_val   when "01",
+            ex2_alu1_val  when "10",
+            mem_alu1_val  when "11",
+            read_data1_in when others;
+
+    -- Forward B MUX
+    with fwd_b_sel select
+        forward_b <=
+            read_data2_in when "00",
+            wb_data_val   when "01",
+            ex2_alu1_val  when "10",
+            mem_alu1_val  when "11",
+            read_data2_in when others;
+
+    -- ALU Source MUX
+    alu_b <= imm_ext_in when alu_src_in = '1'
+             else forward_b;
+
+    -- Forwarded register value
+    fwd_b_data <= forward_b;
+
+    -- ALU1
+    ALU1_inst : entity work.alu1
+        port map (
+            op_a      => forward_a,
+            op_b      => alu_b,
+            alu_op    => alu_op_in,
+            carry_in  => ccr_in(FLAG_C),
+            result    => alu1_res_out,
+            flags_out => flags_out
+        );
+
+end architecture rtl;
+
+=== stage_ex2.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : stage_ex2.vhd
+-- Owner       : [P2] Member 2
+-- Description : Stage 4 (Execute 2) wrapping ForwardC MUX, alu2, flag_reg, and Branch gates.
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity stage_ex2 is
+    port (
+        clk               : in  std_logic;
+        rst_n             : in  std_logic;
+        valid_in          : in  std_logic;
+        read_data2_in     : in  std_logic_vector(31 downto 0);
+        imm_ext_in        : in  std_logic_vector(31 downto 0);
+        flags_alu1_in     : in  std_logic_vector(2 downto 0);
+        --flag_en_in        : in  std_logic_vector(2 downto 0);
+        jz_in             : in  std_logic;
+        jn_in             : in  std_logic;
+        jc_in             : in  std_logic;
+        call_instr_in     : in  std_logic;
+        --store_flags_in    : in  std_logic;
+        --restore_flags_in : in  std_logic; 
+        fwd_c_sel         : in  std_logic_vector(1 downto 0);
+        mem_alu1_val      : in  std_logic_vector(31 downto 0);
+        wb_data_val       : in  std_logic_vector(31 downto 0);
+        eff_addr_out      : out std_logic_vector(11 downto 0); -- adam edited it also
+        ccr_out           : out std_logic_vector(2 downto 0);
+        branch_taken      : out std_logic;
+        branch_target     : out std_logic_vector(11 downto 0)
+    );
+end entity stage_ex2;
+
+architecture rtl of stage_ex2 is
+    component alu2 is
+        port(
+        base_reg   : in  std_logic_vector(31 downto 0);
+        offset_ext : in  std_logic_vector(31 downto 0);
+        eff_addr   : out std_logic_vector(11 downto 0)
+        );
+    end component;
+    signal temp_base_reg: std_logic_vector(31 downto 0);
+begin
+
+    alu2_comp: alu2 port map(temp_base_reg,imm_ext_in, eff_addr_out);
+
+    process(all)
+begin
+    temp_base_reg <= (others => '0');
+
+    if valid_in = '1' then
+
+        if fwd_c_sel = "00" then
+            temp_base_reg <= read_data2_in;
+
+        elsif fwd_c_sel = "10" then
+            temp_base_reg <= mem_alu1_val;
+
+        else
+            temp_base_reg <= wb_data_val;
+
+        end if;
+
+    end if;
+end process;
+
+    process(all)
+    variable jmp_n, jmp_c, jmp_z : std_logic;
+    begin
+    -- Defaults
+    branch_taken <= '0';
+    branch_target <= (others => '0');
+    ccr_out <= flags_alu1_in;
+
+    jmp_n := '0';
+    jmp_c := '0';
+    jmp_z := '0';
+
+    if valid_in = '1' then
+
+        if call_instr_in = '0' then
+
+            jmp_z := jz_in and flags_alu1_in(0);
+            jmp_n := jn_in and flags_alu1_in(1);
+            jmp_c := jc_in and flags_alu1_in(2);
+
+            if jmp_n = '1' then
+                ccr_out <= flags_alu1_in and "110";
+            elsif jmp_c = '1' then
+                ccr_out <= flags_alu1_in and "101";
+            elsif jmp_z = '1' then
+                ccr_out <= flags_alu1_in and "011";
+            else
+                ccr_out <= flags_alu1_in;
+            end if;
+
+            branch_taken <= jmp_n or jmp_c or jmp_z;
+
+        else
+            branch_taken <= '1';
+
+        end if;
+
+        branch_target <= imm_ext_in(11 downto 0);
+
+    end if;
+end process;
+
+
+    -- TODO [P2]: Connect ForwardC MUX, alu2, flag_reg, and branch resolution logic
+end architecture rtl;
+
+=== stage_id.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : stage_id.vhd
+-- Owner       : [P3] Member 3
+-- Description : Stage 2 (Instruction Decode) wrapping control_unit and sign_extend.
+--               Updated: id_flush removed, pass-through CU outputs wired directly.
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity stage_id is
+  port (
+    clk              : in std_logic;
+    rst_n            : in std_logic;
+    ram_instr_in     : in std_logic_vector(31 downto 0); -- instruction directly from memory
+    hold_instr_in    : in std_logic_vector(31 downto 0); -- instruction from hold register
+    pc_in            : in std_logic_vector(11 downto 0); -- pc
+    pc_plus1_in      : in std_logic_vector(11 downto 0); -- pc + 1
+    -- hold_pc_in    : in std_logic_vector(11 downto 0); -- [ASK] currently unused
+    if_valid_in      : in std_logic;
+    hold_valid_in    : in std_logic;
+    direct_instr     : in std_logic;
+    cu_valid_in      : in std_logic; -- from hazard_unit.cu_valid_in
+    intr_in          : in std_logic; -- control_unit.hw_intr_in
+    pipeline_busy    : in std_logic; -- [ASK] unused inside control_unit
+    branch_taken     : in std_logic; -- control_unit.branch_taken
+    interrupt_in_mem : in std_logic; -- control_unit.interrupt_in_mem
+    -- Register File Interface
+    rf_raddr1        : out std_logic_vector(2 downto 0);
+    rf_raddr2        : out std_logic_vector(2 downto 0);
+    rf_rdata1        : in  std_logic_vector(31 downto 0);
+    rf_rdata2        : in  std_logic_vector(31 downto 0);
+    in_port_data     : in  std_logic_vector(31 downto 0);
+    -- Data Outputs
+    read_data1_out   : out std_logic_vector(31 downto 0);
+    read_data2_out   : out std_logic_vector(31 downto 0);
+    imm_ext_out      : out std_logic_vector(31 downto 0);
+    pc_val_out       : out std_logic_vector(11 downto 0);
+    write_addr_out   : out std_logic_vector(2 downto 0);
+    rsrc1_addr_out   : out std_logic_vector(2 downto 0);
+    rsrc2_addr_out   : out std_logic_vector(2 downto 0);
+    -- Control Outputs
+    reg_write        : out std_logic;
+    mem_to_reg       : out std_logic;
+    mem_read         : out std_logic;
+    mem_write        : out std_logic;
+    mem_addr_sel     : out std_logic_vector(2 downto 0);
+    mem_wdata_sel    : out std_logic_vector(1 downto 0);
+    sp_en            : out std_logic;
+    sp_op            : out std_logic;
+    alu_src          : out std_logic;
+    alu_op           : out std_logic_vector(3 downto 0);
+    flags_en         : out std_logic;
+    jz               : out std_logic;
+    jn               : out std_logic;
+    jc               : out std_logic;
+    call_instr       : out std_logic;
+    store_flags      : out std_logic;
+    preserve_flags   : out std_logic; -- from control_unit.restore_flags
+    out_en           : out std_logic;
+    is_interrupt     : out std_logic;
+    is_interrupt_sw  : out std_logic;
+    is_interrupt_hw  : out std_logic;
+    hw_PC_sel        : out std_logic; -- [ASK] unassigned inside control_unit
+    hw_last_instr    : out std_logic; -- [ASK] always '0' inside control_unit
+    pc_src_int       : out std_logic;
+    ret_rti_out      : out std_logic;
+    is_swap_first    : out std_logic;
+    is_hlt           : out std_logic;
+    swap_active      : out std_logic; -- [ASK] unused in processor_top
+    select_in        : out std_logic; -- [ASK] unused after ID
+    valid_out        : out std_logic; -- [ASK] identical to id_valid_raw after removing id_flush
+    fetch_imm_out    : out std_logic;
+    id_valid_raw     : out std_logic
+  );
+end entity stage_id;
+
+architecture rtl of stage_id is
+  signal instr_mux_out    : std_logic_vector(31 downto 0);
+  -- signal id_valid_raw_sig : std_logic;
+  -- signal cu_valid_eff     : std_logic;
+
+  -- Internal signals only for ports read inside stage_id (safe in both VHDL-93 & VHDL-2008)
+  signal read2_src_sig    : std_logic;
+  signal select_in_sig    : std_logic;
+  signal swap_active_sig  : std_logic;
+  signal call_instr_sig   : std_logic;
+
+  signal op1_addr         : std_logic_vector(2 downto 0);
+  signal op2_addr         : std_logic_vector(2 downto 0);
+begin
+  -- Select instruction & valid between direct RAM fetch and Hold_Reg
+  instr_mux_out    <= ram_instr_in when direct_instr = '1' else hold_instr_in;
+  -- id_valid_raw_sig <= if_valid_in  when direct_instr = '1' else hold_valid_in;
+  -- cu_valid_eff     <= id_valid_raw_sig and cu_valid_in;
+
+  -- Both valid outputs now carry the raw valid (flushing is done by hu_id_ex1_valid)
+  id_valid_raw <= id_valid_raw_sig;
+  valid_out    <= id_valid_raw_sig;
+
+  -- Sign Extend (16-bit immediate -> 32-bit)
+  u_sign_extend : entity work.sign_extend
+    port map (
+      imm_in  => instr_mux_out(15 downto 0),
+      imm_out => imm_ext_out
+    );
+
+  -- Source & Destination Address MUXes (selectors kept as-is)
+  op1_addr       <= instr_mux_out(22 downto 20);
+  op2_addr       <= instr_mux_out(19 downto 17) when read2_src_sig = '1' else
+                    instr_mux_out(25 downto 23);
+  rf_raddr1      <= op1_addr;
+  rf_raddr2      <= op2_addr;
+  rsrc1_addr_out <= op1_addr;
+  rsrc2_addr_out <= op2_addr;
+
+  write_addr_out <= instr_mux_out(25 downto 23) when swap_active_sig = '0' else
+                    instr_mux_out(22 downto 20);
+
+  -- Data & PC MUXes (selectors kept as-is)
+  read_data1_out <= in_port_data when select_in_sig = '1' else rf_rdata1;
+  read_data2_out <= rf_rdata2;
+  pc_val_out     <= pc_plus1_in  when call_instr_sig = '0' else pc_in;
+
+  -- Control Unit (pass-through outputs wired directly)
+  u_control_unit : entity work.control_unit
+    port map (
+      clk              => clk,
+      rst_n            => rst_n,
+      opcode           => instr_mux_out(31 downto 26),
+      index_bit        => instr_mux_out(16),
+      valid_in         => cu_valid_eff,
+      hw_intr_in       => intr_in,
+      pipeline_busy    => pipeline_busy,
+      branch_taken     => branch_taken,
+      interrupt_in_mem => interrupt_in_mem,
+      reg_write        => reg_write,
+      mem_to_reg       => mem_to_reg,
+      mem_read         => mem_read,
+      mem_write        => mem_write,
+      mem_addr_sel     => mem_addr_sel,
+      mem_wdata_sel    => mem_wdata_sel,
+      sp_en            => sp_en,
+      sp_op            => sp_op,
+      alu_src          => alu_src,
+      alu_op           => alu_op,
+      flags_en         => flags_en,
+      jz               => jz,
+      jn               => jn,
+      jc               => jc,
+      call_instr       => call_instr_sig,
+      store_flags      => store_flags,
+      restore_flags    => preserve_flags,
+      out_en           => out_en,
+      is_interrupt     => is_interrupt,
+      is_interrupt_sw  => is_interrupt_sw,
+      is_interrupt_hw  => is_interrupt_hw,
+      hw_PC_sel        => hw_PC_sel,
+      hw_last_instr    => hw_last_instr,
+      pc_src_int       => pc_src_int,
+      ret_rti_out      => ret_rti_out,
+      select_in        => select_in_sig,
+      read2_src        => read2_src_sig,
+      swap_active      => swap_active_sig,
+      is_swap_first    => is_swap_first,
+      is_hlt           => is_hlt,
+      fetch_imm        => fetch_imm_out
+    );
+
+  -- Drive outputs that are also read internally
+  call_instr  <= call_instr_sig;
+  select_in   <= select_in_sig;
+  swap_active <= swap_active_sig;
+end architecture rtl;
+
+=== stage_mem.vhd ===
+
+-- File        : stage_mem.vhd
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity stage_mem is
+    port (
+        clk              : in  std_logic;
+        rst_n            : in  std_logic;
+        valid_in         : in  std_logic;
+        int_save_pc      : in  std_logic; --  input port from Control Unit for H/W INT
+        is_call          : in  std_logic ;
+        mem_read_in      : in  std_logic;
+        mem_write_in     : in  std_logic;
+        mem_addr_sel_in  : in  std_logic_vector(2 downto 0);
+        mem_wdata_sel_in : in  std_logic_vector(1 downto 0);
+        hw_rst_sel       : in  std_logic_vector(1 downto 0);
+        sp_en_in         : in  std_logic;
+        sp_op_in         : in  std_logic;
+        alu1_val_in      : in  std_logic_vector(31 downto 0);
+        eff_addr_in      : in  std_logic_vector(31 downto 0);
+        pc_val_in        : in  std_logic_vector(11 downto 0); -- value of pc registered with current instruction in mem stage USED IN SW INT,CALL 
+        if_pc_in         : in  std_logic_vector(11 downto 0); -- value of pc of the next instruction USED IN H/W INT
+        is_interrupt_out : out std_logic;
+        ram_we_out       : out std_logic;
+        ram_addr_out     : out std_logic_vector(11 downto 0);
+        ram_wdata_out    : out std_logic_vector(31 downto 0);
+        mem_busy_out     : out std_logic -- send to control hazard
+    );
+end entity stage_mem;
+
+architecture rtl of stage_mem is
+    signal sp_value           : std_logic_vector(31 downto 0);
+    signal sp_plus1_value     : std_logic_vector(31 downto 0);
+    signal sp_en_valid        : std_logic;
+    signal sp_op_final        : std_logic; --  Force PUSH direction on SP during H/W INT
+    -- signal mem_we : std_logic; -- write enable for memory
+    signal mem_active         : std_logic;
+    signal mux_addr_valid     : std_logic_vector(2 downto 0);
+    signal final_mem_addr_sel : std_logic_vector(2 downto 0);
+    signal mem_mux_sel        : std_logic_vector(1 downto 0);
+begin
+    mem_mux_sel    <= mem_wdata_sel_in;
+    sp_en_valid    <= (sp_en_in and valid_in) or int_save_pc; -- enable SP update during H/W INT even if valid_in='0'
+    sp_op_final    <= '0' when int_save_pc = '1' else sp_op_in; --  Force PUSH op during H/W INT (check '0'/'1' in sp_unit)
+    mem_active     <= '1' when (hw_rst_sel /= "11") else -- frist cycle of rst or h/w intrrupt while choosing 3'd0 or 3'd1
+                      (valid_in and (mem_write_in or mem_read_in)) or int_save_pc;
+    mem_busy_out   <= mem_active; -- to stop fetching instruction while using memory
+    ram_we_out     <= (mem_write_in and valid_in) or int_save_pc; --  force RAM write during H/W INT even if valid_in='0'
+    mux_addr_valid <= MADDR_SP        when int_save_pc = '1' else --  force Stack address during H/W INT
+                      mem_addr_sel_in when valid_in = '1'    else
+                      "111";
+
+    is_interrupt_out<=int_save_pc;
+    sp : entity work.sp_unit 
+      port map(
+        clk      => clk,
+        rst_n    => rst_n,
+        sp_en    => sp_en_valid,
+        sp_op    => sp_op_final, 
+        sp_out   => sp_value,
+        sp_plus1 => sp_plus1_value
+    );
+
+
+    with hw_rst_sel select
+        final_mem_addr_sel <= MADDR_VEC_0    when "00",
+                              MADDR_VEC_0    when "01",
+                              MADDR_VEC_1    when "10",
+                              mux_addr_valid when others; 
+
+
+    with final_mem_addr_sel select
+        ram_addr_out <= x"000"                      when MADDR_VEC_0,
+                        x"001"                      when MADDR_VEC_1,
+                        x"002"                      when MADDR_VEC_2,
+                        x"003"                      when MADDR_VEC_3,
+                        sp_value(11 downto 0)       when MADDR_SP,
+                        sp_plus1_value(11 downto 0) when MADDR_SP_PLUS1,
+                        eff_addr_in(11 downto 0)    when MADDR_ALU2,
+                        if_pc_in                    when others; -- MADDR_PC ("111")
+
+
+    with mem_mux_sel select
+        ram_wdata_out <= alu1_val_in            when "00",        -- STD / PUSH (ALU1 data)
+                         (x"00000" & pc_val_in) when "01",        -- CALL / Software INT (PC + 1 from EX2/MEM)
+                         (x"00000" & if_pc_in)  when "10" | "11", -- Hardware INTR (Live PC from IF)
+                         alu1_val_in            when others;     
+
+    
+end architecture rtl;
+
+=== stage_wb.vhd ===
+
+--------------------------------------------------------------------------------
+-- File        : stage_wb.vhd
+-- Owner       : [P4] Member 4
+-- Description : Stage 6 (Write-Back) implementing MemtoReg MUX and OUT.PORT register.
+--------------------------------------------------------------------------------
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.pkg_cpu.all;
+
+entity stage_wb is
+    port (
+        clk           : in  std_logic;
+        rst_n         : in  std_logic;
+        valid_in      : in  std_logic;
+        reg_write_in  : in  std_logic;
+        mem_to_reg_in : in  std_logic;
+        out_en_in     : in  std_logic;
+
+        alu1_val_in   : in  std_logic_vector(31 downto 0);
+        mem_data_in   : in  std_logic_vector(31 downto 0);
+        write_addr_in : in  std_logic_vector(2 downto 0);
+        rf_we_out     : out std_logic;
+        rf_waddr_out  : out std_logic_vector(2 downto 0);
+        rf_wdata_out  : out std_logic_vector(31 downto 0);
+        out_port      : out std_logic_vector(31 downto 0)
+    );
+end entity stage_wb;
+architecture rtl of stage_wb is
+    signal out_reg :std_logic_vector(31 downto 0);
+begin
+    rf_waddr_out<=write_addr_in ;
+    rf_we_out<=reg_write_in and valid_in;
+    out_port<=out_reg;
+
+    with mem_to_reg_in select
+        rf_wdata_out<=alu1_val_in when '0',
+                    mem_data_in when others;
+
+    process(clk,rst_n)begin
+        if(rst_n='0')then
+            out_reg<=(others =>'0');
+        elsif(rising_edge(clk) )then
+            if( valid_in='1' and out_en_in='1')then
+            out_reg<=alu1_val_in;
+            end if;
+        end if;
+    end process;
+end architecture rtl;

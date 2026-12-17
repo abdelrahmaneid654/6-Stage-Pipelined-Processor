@@ -1,6 +1,6 @@
 --------------------------------------------------------------------------------
 -- File        : reg_id_ex1.vhd
--- Description : ID/EX1 Pipeline Register — Total = 113 bits
+-- Description : ID/EX1 Pipeline Register â€” Total = 113 bits
 --               Data (85 bits) + Control (28 bits).
 --------------------------------------------------------------------------------
 library ieee;
@@ -39,6 +39,7 @@ entity reg_id_ex1 is
         preserve_flags_in  : in  std_logic;
         out_en_in          : in  std_logic;
         swap_first_in      : in  std_logic;
+        swap_second_in     : in  std_logic;
         select_in_in       : in  std_logic;
         is_interrupt_in    : in  std_logic;
         is_ret_in          : in  std_logic;
@@ -70,6 +71,7 @@ entity reg_id_ex1 is
         preserve_flags_out : out std_logic;
         out_en_out         : out std_logic;
         swap_first_out     : out std_logic;
+        swap_second_out    : out std_logic;
         select_in_out      : out std_logic;
         is_interrupt_out   : out std_logic;
         is_ret_out         : out std_logic;
@@ -107,6 +109,7 @@ begin
             preserve_flags_out <= '0';
             out_en_out         <= '0';
             swap_first_out     <= '0';
+            swap_second_out    <= '0';
             select_in_out      <= '0';
             is_interrupt_out   <= '0';
             is_ret_out         <= '0';
@@ -138,6 +141,7 @@ begin
                 preserve_flags_out <= preserve_flags_in;
                 out_en_out         <= out_en_in;
                 swap_first_out     <= swap_first_in;
+                swap_second_out    <= swap_second_in;
                 select_in_out      <= select_in_in;
                 is_interrupt_out   <= is_interrupt_in;
                 is_ret_out         <= is_ret_in;
@@ -146,3 +150,4 @@ begin
         end if;
     end process;
 end architecture rtl;
+
