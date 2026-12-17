@@ -104,7 +104,7 @@ begin
         if (rst_n = '0') then
             flush_next <= '0';
         elsif rising_edge(clk) then
-            flush_next <= branch_taken or load_pc_from_mem;
+            flush_next <= branch_taken or load_pc_from_mem or (flush_next and mem_busy);
         end if;
     end process;
 
@@ -137,7 +137,7 @@ begin
             id_ex1_valid_out <= '0';
 
         elsif (flush_next = '1') then -- drop garbage word in decode & advance PC while fetching target/ISR/RET instr
-            pc_write         <= '1';
+            pc_write         <= not mem_busy; -- keep PC at Imm while CALL writes to stack
             hold_en          <= '0';
             id_ex1_valid_out <= '0';
 

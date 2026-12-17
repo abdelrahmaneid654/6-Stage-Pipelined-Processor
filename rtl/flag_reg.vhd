@@ -9,7 +9,7 @@ entity flag_reg is
         rst_n          : in  std_logic;
         valid_in       : in  std_logic;
         flags_in       : in  std_logic_vector(2 downto 0);
-        flag_en        : in  std_logic_vector(2 downto 0);
+        flag_en        : in  std_logic;
         clear_flags    : in  std_logic_vector(2 downto 0);
         store_flags    : in  std_logic;
         preserve_flags : in  std_logic;
@@ -49,7 +49,7 @@ begin
                         if clear_flags(i) = '1' then
                             ccr(i) <= '0';
 
-                        elsif flag_en(i) = '1' then
+                        elsif flag_en = '1' then
                             ccr(i) <= flags_in(i);
 
                         end if;

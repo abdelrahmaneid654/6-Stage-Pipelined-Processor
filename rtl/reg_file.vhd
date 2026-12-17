@@ -33,7 +33,7 @@ begin
   process (clk, rst_n)
   begin
     if (rst_n = '0') then
-      regs <= (others => "0");
+      regs <= (others => (others => '0'));
     elsif (rising_edge(clk)) then
       if (reg_write = '1') then
         regs(to_integer(unsigned(write_addr))) <= write_data;

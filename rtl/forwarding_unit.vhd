@@ -14,7 +14,8 @@ entity forwarding_unit is
         id_ex1_alu_src        : in  std_logic;
         id_ex1_is_swap_second : in  std_logic;
 
- +        ex1_ex2_regwr         : in  std_logic;
+        ex1_ex2_valid         : in  std_logic;
+        ex1_ex2_regwr         : in  std_logic;
         ex1_ex2_mem_read      : in  std_logic;
         ex1_ex2_rdst          : in  std_logic_vector(2 downto 0);
         ex1_ex2_rsrc2         : in  std_logic_vector(2 downto 0);
@@ -34,7 +35,7 @@ entity forwarding_unit is
     );
 end entity forwarding_unit;
 architecture rtl of forwarding_unit is
-    signal is_swap1 : std_logic;
+    signal is_swap : std_logic;
 begin
     is_swap<=id_ex1_is_swap_second and ex1_ex2_is_swap_first ; -- to prevent self foward while swapping
 

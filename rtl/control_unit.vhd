@@ -145,6 +145,8 @@ begin
                         mem_addr_sel <= MADDR_VEC_2;
                     when '1' => 
                         mem_addr_sel <= MADDR_VEC_3;
+                    when others =>
+                        null;
                     end case;
 
 
@@ -196,7 +198,7 @@ begin
                 pc_src_int <= '0';
                 is_interrupt_hw <= '0';  
                 is_interrupt_sw <= '0'; 
-                hw_pending = '0';
+                hw_pending <= '0';
                 state_next <= normal; 
 
             when hw_intr_1 =>
@@ -256,6 +258,9 @@ begin
             when branch_wait_1cycle =>
                     state_next <= normal;
 
+            when reset =>
+                    state_next <= normal;
+
             when normal =>
 
             if hw_intr_in = '1' then
@@ -267,7 +272,7 @@ begin
                 case opcode is
 
                     when OP_NOP =>
-
+                        null;
                         --valid_out <= '1';
 
 
@@ -615,9 +620,9 @@ begin
                     sp_en         <= '1';
                     sp_op         <= INC_SP;
                     
-                    ret_rti_out < '1';
+                    ret_rti_out <= '1';
                     when others =>
-
+                        null;
                         --valid_out <= '0';
 
                 end case;  

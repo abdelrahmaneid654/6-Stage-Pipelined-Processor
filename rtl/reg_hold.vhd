@@ -12,7 +12,6 @@ entity reg_hold is
         clk       : in  std_logic;
         rst_n     : in  std_logic;
         hold_en   : in  std_logic;
-        flush     : in  std_logic;
         instr_in  : in  std_logic_vector(31 downto 0);
         pc_in     : in  std_logic_vector(11 downto 0);
         valid_in  : in  std_logic;
@@ -31,10 +30,7 @@ begin
             pc_out    <= (others => '0');
             valid_out <= '0';
         elsif rising_edge(clk) then
-            if flush = '1' then
-                instr_out <= (others => '0');
-                valid_out <= '0';
-            elsif hold_en = '1' then
+            if hold_en = '1' then
                 instr_out <= instr_in;
                 pc_out    <= pc_in;
                 valid_out <= valid_in;

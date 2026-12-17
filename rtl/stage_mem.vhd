@@ -15,7 +15,7 @@ entity stage_mem is
         mem_read_in      : in  std_logic;
         mem_write_in     : in  std_logic;
         mem_addr_sel_in  : in  std_logic_vector(2 downto 0);
-        mem_wdata_sel_in : in  std_logic;
+        mem_wdata_sel_in : in  std_logic_vector(1 downto 0);
         hw_rst_sel       : in  std_logic_vector(1 downto 0);
         sp_en_in         : in  std_logic;
         sp_op_in         : in  std_logic;
@@ -42,7 +42,7 @@ architecture rtl of stage_mem is
     signal mem_mux_sel        : std_logic_vector(1 downto 0);
 
 begin
-    mem_mux_sel    <= int_save_pc & mem_wdata_sel_in;
+    mem_mux_sel    <= mem_wdata_sel_in;
     sp_en_valid    <= (sp_en_in and valid_in) or int_save_pc; -- enable SP update during H/W INT even if valid_in='0'
     sp_op_final    <= '0' when int_save_pc = '1' else sp_op_in; --  Force PUSH op during H/W INT (check '0'/'1' in sp_unit)
     mem_active     <= '1' when (hw_rst_sel /= "11") else -- frist cycle of rst or h/w intrrupt while choosing 3'd0 or 3'd1
