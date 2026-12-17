@@ -15,7 +15,7 @@ entity control_unit is
     index_bit     : in std_logic;
     valid_in      : in std_logic;
     hw_intr_in       : in std_logic;
-    pipeline_busy : in std_logic;
+    --pipeline_busy : in std_logic;
     branch_taken  : in  std_logic; -- bec if we have HLT, we need to ignore it and make the branch
     interrupt_in_mem : in std_logic;
     -- Decoded Control Signals
@@ -40,8 +40,8 @@ entity control_unit is
     is_interrupt   : out std_logic;
     is_interrupt_sw   : out std_logic;
     is_interrupt_hw   : out std_logic;
-    hw_PC_sel : out std_logic; -- asynchronus, 0 choose PC. default is 1
-    hw_last_instr : out std_logic;
+    --hw_PC_sel : out std_logic; -- asynchronus, 0 choose PC. default is 1
+    --hw_last_instr : out std_logic;
     pc_src_int : out std_logic;
     ret_rti_out : out std_logic;
     --       swap_first     : out std_logic;
@@ -60,7 +60,7 @@ end entity control_unit;
 architecture rtl of control_unit is
 -- TODO [P3]: Implement instruction decoder and multi-cycle FSM (SWAP, 2-Word, INT, RTI, INTR.IN)
 type states is (
-  normal, reset, fetch_imm_cycle, sw_intr, HU_send_valid_0, 
+  normal, fetch_imm_cycle, sw_intr, HU_send_valid_0, 
   get_pc, write_pc, wait_1cycle_state, hw_intr_1, hw_intr_2, 
   push_pc, swap, branch_wait_1cycle
 );
@@ -112,12 +112,13 @@ begin
 
         --valid_out     <= '0';
         swap_active   <= '0';
+        is_swap_first <= '0';
         fetch_imm <= '0';
         is_hlt <= '0';
         is_interrupt <= '0';
         is_interrupt_hw <= '0';
         is_interrupt_sw <= '0';
-        hw_last_instr <= '0';
+        --hw_last_instr <= '0';
         pc_src_int <= '0';
         ret_rti_out <= '0';
 
@@ -196,7 +197,7 @@ begin
                 pc_src_int <= '0';
                 is_interrupt_hw <= '0';  
                 is_interrupt_sw <= '0'; 
-                hw_pending = '0';
+                hw_pending <= '0';
                 state_next <= normal; 
 
             when hw_intr_1 =>
@@ -383,7 +384,6 @@ begin
 
                         alu_op   <= ALU_SUB;
                         flags_en <= '1';
-                        state_next <= fetch_imm_cycle;
                         -- No register write for CMP
 
                         --valid_out <= '1';
@@ -615,7 +615,7 @@ begin
                     sp_en         <= '1';
                     sp_op         <= INC_SP;
                     
-                    ret_rti_out < '1';
+                    ret_rti_out <= '1';
                     when others =>
 
                         --valid_out <= '0';
