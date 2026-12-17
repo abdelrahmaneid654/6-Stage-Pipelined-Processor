@@ -88,7 +88,7 @@ begin
         mem_write     <= '0';
 
         mem_addr_sel  <= MADDR_PC;
-        mem_wdata_sel <= '0';
+        mem_wdata_sel <= "00";
 
         sp_en         <= '0';
         sp_op         <= '0';
@@ -431,7 +431,7 @@ begin
 
                         mem_write     <= '1';
                         mem_addr_sel  <= MADDR_SP;
-                        mem_wdata_sel <= '0';
+                        mem_wdata_sel <= "00";
 
                         sp_en         <= '1';
                         sp_op         <= DEC_SP; -- Decrement SP
@@ -500,7 +500,7 @@ begin
                         mem_write    <= '1';
                         mem_addr_sel <= MADDR_ALU2;
 
-                        mem_wdata_sel <= '0';
+                        mem_wdata_sel <= "00";
 
                         state_next <= fetch_imm_cycle;
                         --valid_out <= '1';
@@ -564,12 +564,12 @@ begin
 
                         mem_write     <= '1';
                         mem_addr_sel  <= MADDR_SP;
-                        mem_wdata_sel <= '1';
+                        mem_wdata_sel <= "01";
 
                         sp_en         <= '1';
                         sp_op         <= DEC_SP; -- Decrement SP
 
-
+                        state_next <= fetch_imm_cycle;
                         --valid_out <= '1';
 
                     ----------------------------------------
