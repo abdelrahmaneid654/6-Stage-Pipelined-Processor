@@ -1,8 +1,3 @@
---------------------------------------------------------------------------------
--- File        : flag_reg.vhd
--- Owner       : [P2] Member 2
--- Description : CCR (C, N, Z) + Flag_Register_reserved + branch flag clearing.
---------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -23,6 +18,52 @@ entity flag_reg is
 end entity flag_reg;
 
 architecture rtl of flag_reg is
+
+    signal ccr : std_logic_vector(2 downto 0);
+    signal reserved_flags : std_logic_vector(2 downto 0);
+
 begin
-    -- TODO [P2]: Implement CCR and Flag_Register_reserved
+
+    process(clk, rst_n)
+    begin
+
+        if rst_n = '0' then
+
+            ccr <= (others => '0');
+            reserved_flags <= (others => '0');
+
+        elsif rising_edge(clk) then
+
+            if valid_in = '1' then
+
+                if store_flags = '1' then
+                    reserved_flags <= ccr;
+                end if;
+
+                if preserve_flags = '1' then
+                    ccr <= reserved_flags;
+                else
+
+                    for i in 0 to 2 loop
+
+                        if clear_flags(i) = '1' then
+                            ccr(i) <= '0';
+
+                        elsif flag_en(i) = '1' then
+                            ccr(i) <= flags_in(i);
+
+                        end if;
+
+                    end loop;
+
+                end if;
+
+            end if;
+
+        end if;
+
+    end process;
+
+    ccr_out <= ccr;
+
 end architecture rtl;
