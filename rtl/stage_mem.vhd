@@ -11,6 +11,7 @@ entity stage_mem is
         rst_n            : in  std_logic;
         valid_in         : in  std_logic;
         int_save_pc      : in  std_logic; --  input port from Control Unit for H/W INT
+        is_call          : in  std_logic ;
         mem_read_in      : in  std_logic;
         mem_write_in     : in  std_logic;
         mem_addr_sel_in  : in  std_logic_vector(2 downto 0);

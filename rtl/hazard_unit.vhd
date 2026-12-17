@@ -19,7 +19,7 @@
             is_interrupt_HW   : in  std_logic;
             is_swap_first     : in  std_logic;
             pc_src_interrupt  : in  std_logic;
-            RTI               : in  std_logic;
+            RTI_ret               : in  std_logic;
             branch_taken      : in  std_logic;
             id_rsrc1          : in  std_logic_vector(2 downto 0);
             id_rsrc2          : in  std_logic_vector(2 downto 0);
@@ -47,7 +47,7 @@
         signal flush_next      : std_logic; -- for flush third instruction while branch taken
         signal hw_stall        : std_logic; -- added: delays stall by 1 cycle for HW interrupt
     begin
-        cu_valid_in <= not (load_use_hazard or mem_busy);
+        cu_valid_in <= not (load_use_hazard or mem_busy );
 
         process(clk, rst_n) begin
             if (rst_n = '0') then
@@ -63,8 +63,8 @@
 
 
         load_use_hazard <= '1' when (
-            (ex1_mem_read  and (ex1_rdst = id_rsrc1 or ex1_rdst = id_rsrc2) and (not fetch_imm)) or
-            (ex2_mem_read  and (ex2_rdst = id_rsrc1 or ex2_rdst = id_rsrc2) and (not fetch_imm))
+            (ex1_mem_read = '1' and (ex1_rdst = id_rsrc1 or ex1_rdst = id_rsrc2) and (fetch_imm = '0')) or
+            (ex2_mem_read = '1' and (ex2_rdst = id_rsrc1 or ex2_rdst = id_rsrc2) and (fetch_imm = '0'))
         ) else '0';
 
         -- 1-bit FF to stall on the cycle after is_interrupt_HW rises
@@ -80,7 +80,7 @@
             end if;
         end process;
 
-        stall <= mem_busy or load_use_hazard or (is_interrupt_SW and (not branch_taken)) or hw_stall; -- modified: replaced is_interrupt_HW with hw_stall
+        stall <= mem_busy or load_use_hazard or ((is_interrupt_SW or RTI_ret) and (not branch_taken)) or hw_stall; -- modified: replaced is_interrupt_HW with hw_stall
         need_hold <= (stall or is_swap_first ) and not (flush_next);--to prevent holding third instruction after branch taken
 
         process(clk, rst_n) begin
@@ -100,7 +100,7 @@
             if (rst_n = '0') then
                 flush_next <= '0';
             elsif rising_edge(clk) then
-                flush_next <= branch_taken or pc_src_interrupt;
+                flush_next <= branch_taken or pc_src_interrupt; -- flush old word in decode for 1 cycle (ram latency) until the new PC  instr arrives
             end if;
         end process;
         
@@ -127,7 +127,7 @@
                 id_ex1_valid_out  <= '0'; -- flush second instruction after branch
                 ex1_ex2_valid_out <= '0'; -- flush first instruction after branch
             
-            elsif(flush_next='1') then 
+            elsif(flush_next='1') then -- drop garbage word in decode while CU in WAIT State
                 pc_write         <= '1';
                 hold_en          <= '0';
                 id_ex1_valid_out <= '0';
