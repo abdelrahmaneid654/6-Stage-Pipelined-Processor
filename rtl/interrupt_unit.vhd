@@ -18,7 +18,7 @@ architecture rtl of interrupt_unit is
     signal state : states;
     signal pending, intr_previous, in_handler, software : std_logic;
     signal vector_index : std_logic;
-    signal saved_pc : std_logic_vector(31 downto 0);
+    signal saved_software_pc : std_logic_vector(31 downto 0);
     signal new_request, hardware_ready : std_logic;
 begin
     new_request <= intr_in and not intr_previous;
@@ -29,8 +29,9 @@ begin
     int_save_pc <= '1' when state = PushPC else '0';
     vector_read <= '1' when state = ReadVector else '0';
     load_pc <= '1' when state = LoadPC else '0';
-    vector_sel <= "10" when software = '0' else "00" when vector_index = '0' else "01";
-    return_pc <= saved_pc;
+    vector_sel <= "01" when software = '0' else '1' & vector_index;
+    -- Hardware fetch is frozen through PushPC, so the drained PC is stable.
+    return_pc <= saved_software_pc when software = '1' else next_pc;
 
     process(clk, rst_n)
     begin
@@ -41,10 +42,13 @@ begin
             in_handler <= '0';
             software <= '0';
             vector_index <= '0';
-            saved_pc <= (others => '0');
+            saved_software_pc <= (others => '0');
         elsif rising_edge(clk) then
             intr_previous <= intr_in;
-            if new_request = '1' then
+            -- Latch a request only while idle. Keep an accepted hardware request
+            -- if an older software INT must execute first. Never queue a new one
+            -- while entering an interrupt or running its handler.
+            if new_request = '1' and state = Idle and in_handler = '0' then
                 pending <= '1';
             end if;
             if rti_complete = '1' then
@@ -57,7 +61,7 @@ begin
                     if software_flush = '1' then
                         software <= '1';
                         vector_index <= software_index;
-                        saved_pc <= software_pc;
+                        saved_software_pc <= software_pc;
                         state <= Drain;
                     elsif state = Idle and hardware_ready = '1' then
                         software <= '0';
@@ -66,9 +70,7 @@ begin
                         state <= Idle;
                     elsif state = Drain and pipeline_empty = '1' then
                         if software = '0' then
-                            saved_pc <= next_pc;
-                            -- Preserve a new edge coinciding with consumption of a queued one.
-                            pending <= pending and new_request;
+                            pending <= '0';
                         end if;
                         state <= PushPC;
                     end if;

@@ -8,19 +8,19 @@ class NumericAssemblerTests(unittest.TestCase):
         for mnemonic, opcode in (("JZ", 48), ("JN", 49), ("JC", 50), ("JMP", 51), ("CALL", 52)):
             with self.subTest(mnemonic=mnemonic):
                 self.assertEqual(
-                    assemble(f"{mnemonic} 0x123"),
+                    assemble(f"{mnemonic} 123"),
                     {0: opcode << 26, 1: 0x123},
                 )
 
     def test_origins_vectors_and_two_word_instructions(self):
         image = assemble(
             """.org 0
-            .word 00016 ; reset vector: address sixteen
-            .org 010h
+            .word 00010 ; reset vector: address sixteen
+            .org 010
             LDD R2, -1(R3) # signed offset
             HLT // last instruction
             .org 1
-            .word 0x00010010
+            .word 00010010
             """
         )
         self.assertEqual(
@@ -38,7 +38,7 @@ class NumericAssemblerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "line 3: overlapping word"):
             assemble("NOP\n.org 0\nHLT")
         with self.assertRaisesRegex(ValueError, "line 2: instruction exceeds RAM depth"):
-            assemble(".org 4095\nCALL 0")
+            assemble(".org FFF\nCALL 0")
 
 
 if __name__ == "__main__":

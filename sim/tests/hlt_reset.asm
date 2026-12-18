@@ -1,20 +1,20 @@
 .org 0
-.word 16
-.word 160
+.word 10
+.word A0
 .word 0
 .word 0
-.org 16
-LDM R1, 200
-    LDM R2, 91
+.org 10
+LDM R1, C8
+    LDM R2, 5B
     STD R2, 0(R1)
     PUSH R2
     SETC
     OUT R2
-    JMP 0x070
-.org 112
+    JMP 070
+.org 70
     HLT
     INC R7
     OUT R7
-.org 160
+.org A0
     INC R6
     RTI

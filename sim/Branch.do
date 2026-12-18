@@ -21,7 +21,6 @@ foreach sig {
     in_port
     out_port
     pc
-    fetched_pc
     instr
     ram_addr
     ram_q

@@ -1,4 +1,4 @@
-set mem_file my_test.mem
+set mem_file TwoOperand.mem
 
 if {![file exists $mem_file]} {
     error "MEM file not found: $mem_file"
@@ -21,7 +21,6 @@ foreach sig {
     in_port
     out_port
     pc
-    fetched_pc
     ram_addr
     ram_q
     instr

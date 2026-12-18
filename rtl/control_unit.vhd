@@ -6,13 +6,13 @@ entity control_unit is
     port (
         clk, rst_n, valid_in, issue, flush : in std_logic;
         opcode : in std_logic_vector(5 downto 0);
-        reg_write, mem_to_reg, mem_read, mem_write : out std_logic;
+        reg_write, mem_read, mem_write : out std_logic;
         mem_addr_sel : out std_logic_vector(2 downto 0);
-        mem_wdata_sel, sp_en, sp_op, alu_src : out std_logic;
+        alu_src : out std_logic;
         alu_op : out std_logic_vector(3 downto 0);
         flag_en : out std_logic_vector(2 downto 0);
         jz, jn, jc, call_instr, is_interrupt, restore_flags : out std_logic;
-        out_en, select_in, swap_first, swap_second, is_hlt, fetch_imm : out std_logic;
+        out_en, swap_first, swap_second, is_hlt, fetch_imm : out std_logic;
         use_src1, use_src2 : out std_logic
     );
 end entity;
@@ -43,13 +43,9 @@ begin
     process(all)
     begin
         reg_write <= '0';
-        mem_to_reg <= '0';
         mem_read <= '0';
         mem_write <= '0';
         mem_addr_sel <= MADDR_PC;
-        mem_wdata_sel <= '0';
-        sp_en <= '0';
-        sp_op <= INC_SP;
         alu_src <= '0';
         alu_op <= ALU_NOP;
         flag_en <= "000";
@@ -60,7 +56,6 @@ begin
         is_interrupt <= '0';
         restore_flags <= '0';
         out_en <= '0';
-        select_in <= '0';
         is_hlt <= '0';
         use_src1 <= '0';
         use_src2 <= '0';
@@ -90,13 +85,10 @@ begin
                     else
                         mem_write <= '1';
                         mem_addr_sel <= MADDR_SP;
-                        sp_en <= '1';
-                        sp_op <= DEC_SP;
                     end if;
                 when OP_IN =>
                     alu_op <= ALU_PASS_A;
                     reg_write <= '1';
-                    select_in <= '1';
                 when OP_MOV | OP_SWAP =>
                     alu_op <= ALU_PASS_A;
                     reg_write <= '1';
@@ -133,7 +125,6 @@ begin
                     use_src2 <= '1';
                     if opcode = OP_LDD then
                         mem_read <= '1';
-                        mem_to_reg <= '1';
                         reg_write <= '1';
                     else
                         alu_op <= ALU_PASS_A;
@@ -148,20 +139,18 @@ begin
                     call_instr <= '1';
                     mem_write <= '1';
                     mem_addr_sel <= MADDR_SP;
-                    mem_wdata_sel <= '1';
-                    sp_en <= '1';
-                    sp_op <= DEC_SP;
+                    alu_op <= ALU_PASS_A;
                 when OP_POP | OP_RET | OP_RTI =>
                     mem_read <= '1';
                     mem_addr_sel <= MADDR_SP_PLUS1;
-                    sp_en <= '1';
                     if opcode = OP_POP then
                         reg_write <= '1';
-                        mem_to_reg <= '1';
                     elsif opcode = OP_RTI then
                         restore_flags <= '1';
                     end if;
-                when OP_INT => is_interrupt <= '1';
+                when OP_INT =>
+                    alu_op <= ALU_PASS_A;
+                    is_interrupt <= '1';
                 when others => null;
             end case;
         end if;

@@ -4,7 +4,7 @@ use ieee.std_logic_1164.all;
 entity forwarding_unit is
     port (
         id_ex1_rsrc1, id_ex1_rsrc2 : in std_logic_vector(2 downto 0);
-        id_ex1_use_a, id_ex1_swap_first : in std_logic;
+        id_ex1_use_a : in std_logic;
         ex1_ex2_valid, ex1_ex2_regwr, ex1_ex2_mem_read, ex1_ex2_swap_first : in std_logic;
         ex1_ex2_rdst : in std_logic_vector(2 downto 0);
         ex2_mem_valid, ex2_mem_regwr, ex2_mem_mem_read : in std_logic;
@@ -40,7 +40,7 @@ architecture rtl of forwarding_unit is
 begin
     -- When the second SWAP operation is in EX1, ignore the first write in EX2.
     ex2_write <= ex1_ex2_valid and ex1_ex2_regwr and
-                 not (ex1_ex2_swap_first and not id_ex1_swap_first);
+                 not ex1_ex2_swap_first;
     mem_write <= ex2_mem_valid and ex2_mem_regwr;
     wb_write <= mem_wb_valid and mem_wb_regwr;
     a_sel <= select_source(id_ex1_rsrc1, ex1_ex2_rdst, ex2_mem_rdst, mem_wb_rdst,

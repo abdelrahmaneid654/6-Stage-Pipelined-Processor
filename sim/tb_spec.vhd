@@ -41,13 +41,11 @@ begin
         alias pc is << signal .tb_spec.dut.pc : word >>;
         alias halted is << signal .tb_spec.dut.halted : std_logic >>;
         alias halt_ex2 is << signal .tb_spec.dut.halt_ex2 : std_logic >>;
-        alias halt_next is << signal .tb_spec.dut.interrupts.software_pc : word >>;
         alias load_use is << signal .tb_spec.dut.hazard.load_use : std_logic >>;
         alias hold_en is << signal .tb_spec.dut.hold_en : std_logic >>;
         alias hold_flush is << signal .tb_spec.dut.hold_flush : std_logic >>;
         alias hold_valid is << signal .tb_spec.dut.hold_valid : std_logic >>;
-        alias hold_pc is << signal .tb_spec.dut.hold_pc : word >>;
-        alias hold_instr is << signal .tb_spec.dut.hold_instr : word >>;
+        alias hold_instr is << signal .tb_spec.dut.hold_instr : std_logic_vector(15 downto 0) >>;
         alias id_valid is << signal .tb_spec.dut.id_valid : std_logic >>;
         alias issue is << signal .tb_spec.dut.decode.issue : std_logic >>;
         alias fetch_imm is << signal .tb_spec.dut.fetch_imm : std_logic >>;
@@ -58,7 +56,6 @@ begin
         alias pc_write is << signal .tb_spec.dut.pc_write : std_logic >>;
         alias pc_src is << signal .tb_spec.dut.pc_src : std_logic_vector(1 downto 0) >>;
         alias branch_target is << signal .tb_spec.dut.branch_target : word >>;
-        alias fetched_pc is << signal .tb_spec.dut.fetched_pc : word >>;
         alias swap_first is << signal .tb_spec.dut.decode.swap_first : std_logic >>;
         alias pipeline_empty is << signal .tb_spec.dut.pipeline_empty : std_logic >>;
         alias push_irq is << signal .tb_spec.dut.int_save_pc : std_logic >>;
@@ -72,7 +69,9 @@ begin
         alias fwd_a is << signal .tb_spec.dut.fwd_a : std_logic_vector(1 downto 0) >>;
         alias fwd_b is << signal .tb_spec.dut.fwd_b : std_logic_vector(1 downto 0) >>;
         alias ex1_valid is << signal .tb_spec.dut.hazard.ex1_valid : std_logic >>;
-        variable expected_pc, saved_instr, saved_instr_pc : word;
+        variable expected_pc, saved_instr_pc : word;
+        variable ex1_next_pc, ex2_next_pc : word;
+        variable saved_instr : std_logic_vector(15 downto 0);
         variable check_hold, prior_push, prior_vector : boolean := false;
 
         procedure check(condition : boolean; message : string) is
@@ -131,8 +130,12 @@ begin
                 swap_starts <= swap_starts + 1;
             end if;
             if halt_ex2 = '1' then
-                last_halt_next <= halt_next;
+                last_halt_next <= ex2_next_pc;
             end if;
+            -- Shadow the two pipeline boundaries for the expected HLT address.
+            -- HLT no longer carries an architectural PC payload.
+            ex2_next_pc := ex1_next_pc;
+            ex1_next_pc := pc;
             if ret_redirect = '1' then
                 returns <= returns + 1;
             end if;
@@ -158,17 +161,17 @@ begin
             check_hold := hold_en = '1' or (hold_valid = '1' and hold_flush = '0');
             if hold_en = '1' then
                 hold_captures <= hold_captures + 1;
-                saved_instr := ram_q;
-                saved_instr_pc := fetched_pc;
+                saved_instr := ram_q(31 downto 16);
+                saved_instr_pc := pc;
             elsif check_hold then
                 saved_instr := hold_instr;
-                saved_instr_pc := hold_pc;
+                saved_instr_pc := pc;
             end if;
 
             wait for 1 ns;
             check(pc = expected_pc, "wrong PC after rising edge");
             if check_hold then
-                check(hold_valid = '1' and hold_instr = saved_instr and hold_pc = saved_instr_pc,
+                check(hold_valid = '1' and hold_instr = saved_instr and pc = saved_instr_pc,
                       "Hold Register lost the instruction, PC, or valid bit");
             end if;
         end if;

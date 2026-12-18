@@ -1,21 +1,21 @@
 .org 0
-.word 0x00010010
+.word 00010010
 
-.org 16
-CALL 0x080
+.org 10
+CALL 080
     OUT R1
-    JMP 0x070
-.org 128
+    JMP 070
+.org 80
     INC R1
-    CALL 0x090
+    CALL 090
     INC R1
     RET
     INC R7
-.org 144
-    IADD R1, R1, 10
+.org 90
+    IADD R1, R1, A
     RET
     INC R7
-.org 112
+.org 70
     HLT
     INC R7
     OUT R7

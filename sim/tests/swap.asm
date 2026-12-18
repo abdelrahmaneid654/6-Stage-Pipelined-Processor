@@ -1,19 +1,19 @@
 .org 0
-.word 16
+.word 10
 
-.org 16
+.org 10
 LDM R1, 7
-    LDM R2, 17
+    LDM R2, 11
     PUSH R2
     POP R2
     SWAP R1, R2
-    JMP 0x01A
+    JMP 01A
     SWAP R1, R2
     SWAP R1, R1
     ADD R3, R1, R2
     OUT R3
-    JMP 0x070
-.org 112
+    JMP 070
+.org 70
     HLT
     INC R7
     OUT R7

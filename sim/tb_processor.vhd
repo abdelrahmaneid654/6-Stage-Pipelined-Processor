@@ -22,9 +22,11 @@ begin
         port map (clk => clk, rst_n => rst_n, intr_in => intr, in_port => in_port, out_port => out_port);
 
     stimulus : process
+        alias in_handler is << signal .tb_processor.dut.interrupts.in_handler : std_logic >>;
+        alias irq_entry_busy is << signal .tb_processor.dut.stop_fetch : std_logic >>;
         variable output_index, hardware_count, hardware_end_count : natural;
         variable last_output : word;
-        variable second_request : boolean;
+        variable second_request, busy_at_request : boolean;
     begin
         -- First establish normal behavior, then vary the rising edge of a held
         -- request across the entire program, including the halted state.
@@ -40,14 +42,16 @@ begin
             hardware_count := 0;
             hardware_end_count := 0;
             second_request := false;
+            busy_at_request := false;
 
             for cycle in 1 to 300 loop
                 if irq_cycle /= 0 and cycle = irq_cycle then
+                    busy_at_request := in_handler = '1' or irq_entry_busy = '1';
                     intr <= '1';
                 elsif cycle = irq_cycle + 9 then
                     intr <= '0';
                 end if;
-                -- A second edge while the first handler is running must be queued.
+                -- A second edge during a handler must neither nest nor replay after RTI.
                 if irq_cycle = 1 and hardware_count = 1 and not second_request and cycle > 10 then
                     intr <= '1';
                     second_request := true;
@@ -80,10 +84,11 @@ begin
                 report "Program failed to complete at IRQ cycle " & integer'image(irq_cycle) &
                        ", completed outputs: " & integer'image(output_index) severity failure;
             assert hardware_count = hardware_end_count severity failure;
-            if irq_cycle = 0 or irq_cycle = 200 then
+            if irq_cycle = 0 or irq_cycle = 200 or busy_at_request then
                 assert hardware_count = 0 report "Unexpected IRQ service" severity failure;
             elsif irq_cycle = 1 then
-                assert hardware_count = 2 report "Second request was lost or repeated" severity failure;
+                assert second_request and hardware_count = 1
+                    report "Hardware request during the handler nested or replayed" severity failure;
             elsif irq_cycle < 120 then
                 assert hardware_count = 1
                     report "Lost or repeated hardware interrupt at IRQ cycle " &

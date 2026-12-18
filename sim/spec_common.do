@@ -24,7 +24,7 @@ proc spec_wave {} {
     add wave ${top}/ram_re ${top}/ram_we ${top}/mem_busy
     add wave -divider Pipeline
     add wave ${top}/fetched_valid ${top}/hold_valid ${top}/hold_en ${top}/hold_flush
-    add wave -radix hexadecimal ${top}/hold_pc ${top}/hold_instr
+    add wave -radix hexadecimal ${top}/hold_instr
     add wave ${top}/fetch_instr ${top}/fetch_immediate ${top}/hazard/load_use
     add wave ${top}/hazard/id_valid ${top}/hazard/ex1_valid ${top}/hazard/ex2_valid ${top}/hazard/mem_valid ${top}/hazard/wb_valid
     add wave ${top}/branch_taken ${top}/return_wb ${top}/halted

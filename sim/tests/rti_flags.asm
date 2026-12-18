@@ -1,31 +1,31 @@
 .org 0
-.word 16
+.word 10
 .word 0
-.word 160
+.word A0
 .word 0
-.org 16
+.org 10
 LDM R1, 1
     CMP R1, R1
     SETC
     INT 0
-    JZ 0x018
+    JZ 018
     HLT
-    JC 0x01B
+    JC 01B
     HLT
     CMP R0, R1
     SETC
     INT 0
-    JN 0x021
+    JN 021
     HLT
-    JC 0x024
+    JC 024
     HLT
     OUT R1
-    JMP 0x070
-.org 112
+    JMP 070
+.org 70
     HLT
     INC R7
     OUT R7
-.org 160
+.org A0
     INC R2
     RTI
     INC R7

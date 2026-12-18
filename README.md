@@ -43,16 +43,17 @@ count. SHR updates Z and N and preserves C.
 flowchart LR
     PC["PC · 32 bits"] -->|low 12| MEM
     MEM["Shared synchronous RAM · 4096 × 32"] -->|instruction word| ID
-    MEM -->|stalled instruction and fetch PC| HOLD["Hold Reg · 65 bits"]
+    MEM -->|stalled instruction fields| HOLD["Hold Reg · 17 bits"]
+    PC -->|next word or CALL return PC| ID
     HOLD --> ID["ID · decoder and register addresses"]
     RF["Register file · 8 × 32"] -->|two 32-bit operands| ID
-    ID --> P1["ID/EX1 · 133 bits"]
+    ID --> P1["ID/EX1 · 97 bits"]
     P1 --> EX1["EX1 · ALU and operand forwarding"]
     MEM -->|immediate word| EX1
-    EX1 --> P2["EX1/EX2 · 121 bits"]
+    EX1 --> P2["EX1/EX2 · 65 bits"]
     P2 --> EX2["EX2 · target, flags and effective address"]
     EX2 -->|target| PC
-    EX2 --> P3["EX2/MEM · 91 bits"]
+    EX2 --> P3["EX2/MEM · 55 bits"]
     P3 --> ARB["MEM · RAM address/data mux and SP"]
     ARB -->|12-bit address and 32-bit data| MEM
     P3 --> P4["MEM/WB · 39 bits"]
@@ -66,14 +67,22 @@ flowchart LR
     IRQ["Interrupt FSM"] -->|stack push and vector ownership| ARB
 ```
 
-The widths above count the named register components, including their valid bits.
-The top level also registers the IF response PC and ownership, EX2 immediate and
-ALU flags, and the HLT, INT index, and return metadata alongside those components.
-ID/EX1 carries the operands, register identifiers, next PC and decoded controls.
-EX1/EX2 carries the ALU result, forwarded base, next PC, destination and the controls
-needed by EX2 and later stages. EX2/MEM adds the effective address. MEM/WB carries
-the ALU result and write-back controls. A load's RAM result is available directly
-to WB because the read and the MEM/WB capture use the same edge.
+The five named registers, including their valid bits, went from 449 to 273
+declared bits. The Hold Register keeps the 16 decoded instruction bits. While
+Decode holds an opcode, the live PC still points to its next word. CALL uses
+the same PC incrementer as Fetch to skip its immediate. CALL and INT use the
+operand-A and ALU-result lanes for their return addresses. EX2 keeps a 12-bit
+forwarded base and a 16-bit immediate, and its address adder operates on the low
+12 address bits. The architecturally visible PC and SP stay 32 bits wide.
+
+ADD, SUB and INC share one carry chain. SHL and SHR share one right barrel
+shifter by reversing the bit order for SHL. A low barrel bit supplies the
+last discarded bit for SHL. Stack increment and decrement also share one
+carry chain. Pipeline payloads are ignored when invalid, so pipeline bubbles
+clear validity without clearing every data and control field.
+
+These are RTL structure counts. Actual ALM packing and M10K mapping require a
+Quartus fitter report.
 
 - **Data hazards.** The Hazard Unit compares Decode's used source registers against
   valid loads in EX1 and EX2. It holds Decode, inserts a bubble and lets older
@@ -82,8 +91,8 @@ to WB because the read and the MEM/WB capture use the same edge.
 - **Shared RAM and multiword operations.** A valid MEM access owns the RAM before
   fetch. Decode can still issue an independent one-word instruction. An immediate
   is requested on the same edge that its opcode issues into EX1, so EX1 sees the
-  RAM output directly for the entire cycle. Separate registered response tags
-  distinguish opcodes and immediates. The Hold Register retains the opcode during
+  RAM output directly for the entire cycle. Fetch registers validity only for
+  opcode reads. The Hold Register retains the opcode during
   either a dependency or a denied immediate request.
 - **SWAP.** The decoder checks both source registers before issuing the first write.
   It keeps the original opcode in the Hold Register through the second issue.
@@ -99,9 +108,9 @@ to WB because the read and the MEM/WB capture use the same edge.
   interrupt FSM then owns RAM and SP directly after the pipeline empties. PushPC
   saves CCR and writes the return address at SP before decrementing it. ReadVector
   requests M[1] or M[index + 2]. LoadPC consumes the registered response. RTI restores
-  CCR and releases the interrupt handler state. A hardware edge that arrives during
-  a handler is queued in a one-bit pending latch. An accepted HLT takes priority over
-  entering an interrupt handler.
+  CCR and releases the interrupt handler state. New hardware edges during entry or
+  a handler are discarded. A previously accepted hardware request can wait if an
+  older software INT must execute first. HLT takes priority over entering a handler.
 
 ## Simulation and FPGA build
 
@@ -132,13 +141,14 @@ do run_case.do forwarding
 
 The wave shows registers, PC, SP, CCR, I/O, RAM ownership, hold state, stage valid
 bits, and interrupt sequencing. Run `vsim -c -do test.do` separately for the 200-timing
-interrupt sweep, or `vsim -c -do test_hazard.do` for the isolated Hazard Unit tests.
+interrupt sweep, `vsim -c -do test_hazard.do` for the Hazard Unit, or
+`vsim -c -do test_alu.do` for arithmetic and shift boundary checks.
 
 For a different assembly file, use `python assembler.py my_program.asm --mem program.mem`
 for simulation or `--mif program.mif` for Quartus. The assembler supports
-`.org`, `.word`, decimal and hexadecimal integers, and `offset(Rn)` memory operands.
-Use numeric word addresses for branch and CALL targets and for vector entries,
-such as `JMP 0x070` and `.word 0x0A0`. Count each two-word instruction as two
+`.org`, `.word`, bare hexadecimal literals, and `offset(Rn)` memory operands.
+Use hexadecimal word addresses for branch and CALL targets and for vector entries,
+such as `JMP 070` and `.word 0A0`. Count each two-word instruction as two
 addresses. Populate words 0–3 with the reset, hardware and two software vectors.
 Run the assembler regression with `python -m unittest discover -s sim -p test_assembler.py`
 from the repository root.
