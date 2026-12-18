@@ -35,6 +35,7 @@ begin
     begin
         for left_operand in operands'range loop
             a <= operands(left_operand);
+            carry_in <= '0';
             for right_operand in operands'range loop
                 b <= operands(right_operand);
                 opcode <= ALU_ADD;
@@ -45,6 +46,14 @@ begin
                 extended := resize(unsigned(operands(left_operand)), 33) -
                             resize(unsigned(operands(right_operand)), 33);
                 check(std_logic_vector(extended(31 downto 0)), extended(32));
+                opcode <= ALU_AND;
+                check(operands(left_operand) and operands(right_operand), '0');
+                opcode <= ALU_PASS_A;
+                check(operands(left_operand), '0');
+                opcode <= ALU_PASS_B;
+                check(operands(right_operand), '0');
+                opcode <= ALU_NOT;
+                check(not operands(left_operand), '0');
             end loop;
             opcode <= ALU_INC;
             extended := resize(unsigned(operands(left_operand)), 33) + 1;

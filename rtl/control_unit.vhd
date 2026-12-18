@@ -7,7 +7,7 @@ entity control_unit is
         clk, rst_n, valid_in, issue, flush : in std_logic;
         opcode : in std_logic_vector(5 downto 0);
         reg_write, mem_read, mem_write : out std_logic;
-        mem_addr_sel : out std_logic_vector(2 downto 0);
+        stack_access : out std_logic;
         alu_src : out std_logic;
         alu_op : out std_logic_vector(3 downto 0);
         flag_en : out std_logic_vector(2 downto 0);
@@ -45,7 +45,7 @@ begin
         reg_write <= '0';
         mem_read <= '0';
         mem_write <= '0';
-        mem_addr_sel <= MADDR_PC;
+        stack_access <= '0';
         alu_src <= '0';
         alu_op <= ALU_NOP;
         flag_en <= "000";
@@ -84,7 +84,7 @@ begin
                         out_en <= '1';
                     else
                         mem_write <= '1';
-                        mem_addr_sel <= MADDR_SP;
+                        stack_access <= '1';
                     end if;
                 when OP_IN =>
                     alu_op <= ALU_PASS_A;
@@ -121,7 +121,6 @@ begin
                     alu_src <= '1';
                     reg_write <= '1';
                 when OP_LDD | OP_STD =>
-                    mem_addr_sel <= MADDR_ALU2;
                     use_src2 <= '1';
                     if opcode = OP_LDD then
                         mem_read <= '1';
@@ -138,11 +137,11 @@ begin
                 when OP_CALL =>
                     call_instr <= '1';
                     mem_write <= '1';
-                    mem_addr_sel <= MADDR_SP;
+                    stack_access <= '1';
                     alu_op <= ALU_PASS_A;
                 when OP_POP | OP_RET | OP_RTI =>
                     mem_read <= '1';
-                    mem_addr_sel <= MADDR_SP_PLUS1;
+                    stack_access <= '1';
                     if opcode = OP_POP then
                         reg_write <= '1';
                     elsif opcode = OP_RTI then

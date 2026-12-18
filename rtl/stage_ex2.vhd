@@ -12,7 +12,7 @@ entity stage_ex2 is
         eff_addr_out : out std_logic_vector(11 downto 0);
         clear_flags : out std_logic_vector(2 downto 0);
         branch_taken : out std_logic;
-        branch_target : out std_logic_vector(31 downto 0)
+        branch_target : out std_logic_vector(15 downto 0)
     );
 end entity;
 
@@ -27,5 +27,5 @@ begin
     clear_flags(FLAG_C) <= valid_in and jc_in and ccr_in(FLAG_C);
     branch_taken <= (valid_in and call_instr_in) or
                     clear_flags(FLAG_Z) or clear_flags(FLAG_N) or clear_flags(FLAG_C);
-    branch_target <= x"0000" & imm_ext_in;
+    branch_target <= imm_ext_in;
 end architecture;

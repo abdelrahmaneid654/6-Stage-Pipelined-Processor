@@ -14,22 +14,30 @@ entity alu1 is
 end entity alu1;
 
 architecture rtl of alu1 is
-    signal subtract, shift_left_op, count_in_range, count_is_32 : std_logic;
-    signal add_b, oriented, shifted, shift_result, res : std_logic_vector(31 downto 0);
+    signal subtract, increment : std_logic;
+    signal shift_left_op, shift_enable, count_high_zero : std_logic;
+    signal count_in_range, count_is_32 : std_logic;
+    signal logic_enable, arithmetic_enable, logic_ignore_a, logic_ignore_b, logic_invert : std_logic;
+    signal add_b, oriented, shifted, shift_result, logic_result, res : std_logic_vector(31 downto 0);
     signal sum : unsigned(33 downto 0);
     signal barrel : unsigned(32 downto 0);
     signal shift_amount : natural range 0 to 31;
     signal left_carry : std_logic;
 begin
     subtract <= '1' when alu_op = ALU_SUB else '0';
-    add_b <= x"00000001" when alu_op = ALU_INC else
-             not op_b when subtract = '1' else op_b;
+    increment <= '1' when alu_op = ALU_INC else '0';
+    add_b(0) <= (op_b(0) xor subtract) or increment;
+    addend : for i in 1 to 31 generate
+        add_b(i) <= (op_b(i) xor subtract) and not increment;
+    end generate;
     -- The extra low bit injects +1 for subtraction into the same carry chain.
     sum <= unsigned('0' & op_a & '1') + unsigned('0' & add_b & subtract);
 
     shift_left_op <= '1' when alu_op = ALU_SHL else '0';
-    count_in_range <= '1' when op_b(31 downto 5) = (31 downto 5 => '0') else '0';
-    count_is_32 <= '1' when op_b = x"00000020" else '0';
+    count_high_zero <= '1' when op_b(31 downto 6) = (31 downto 6 => '0') else '0';
+    count_in_range <= count_high_zero and not op_b(5);
+    count_is_32 <= count_high_zero and op_b(5) when shift_amount = 0 else '0';
+    shift_enable <= count_in_range when alu_op = ALU_SHL or alu_op = ALU_SHR else '0';
     shift_amount <= to_integer(unsigned(op_b(4 downto 0)))
                     when alu_op = ALU_SHL or alu_op = ALU_SHR else 0;
 
@@ -45,14 +53,20 @@ begin
                   '0' when count_in_range = '0' else
                   carry_in when shift_amount = 0 else barrel(0);
 
-    with alu_op select
-        res <= op_a when ALU_PASS_A,
-               op_b when ALU_PASS_B,
-               not op_a when ALU_NOT,
-               std_logic_vector(sum(32 downto 1)) when ALU_ADD | ALU_SUB | ALU_INC,
-               op_a and op_b when ALU_AND,
-               shift_result and (31 downto 0 => count_in_range) when ALU_SHL | ALU_SHR,
-               (others => '0') when others;
+    -- Pass A/B, NOT and AND share one bitwise truth function. The result
+    -- selector has three sources: logical, arithmetic and shift.
+    logic_ignore_a <= '1' when alu_op = ALU_PASS_B else '0';
+    logic_ignore_b <= '0' when alu_op = ALU_AND or alu_op = ALU_PASS_B else '1';
+    logic_invert <= '1' when alu_op = ALU_NOT else '0';
+    logic_enable <= '1' when alu_op = ALU_PASS_A or alu_op = ALU_PASS_B or
+                             alu_op = ALU_NOT or alu_op = ALU_AND else '0';
+    arithmetic_enable <= '1' when alu_op = ALU_ADD or alu_op = ALU_SUB or alu_op = ALU_INC else '0';
+    select_result : for i in 0 to 31 generate
+        logic_result(i) <= ((op_a(i) or logic_ignore_a) and (op_b(i) or logic_ignore_b)) xor logic_invert;
+        res(i) <= (logic_enable and logic_result(i)) or
+                  (arithmetic_enable and sum(i + 1)) or
+                  (shift_enable and shift_result(i));
+    end generate;
 
     with alu_op select
         flags_out(FLAG_C) <= sum(33) xor subtract when ALU_ADD | ALU_SUB | ALU_INC,

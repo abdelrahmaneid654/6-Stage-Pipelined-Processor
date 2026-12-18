@@ -8,12 +8,10 @@ entity stage_id is
         issue, flush : in std_logic;
         ram_instr_in : in std_logic_vector(31 downto 0);
         hold_instr_in : in std_logic_vector(15 downto 0);
-        pc, pc_plus1 : in std_logic_vector(31 downto 0);
-        rf_rdata1, in_port_data : in std_logic_vector(31 downto 0);
-        instr_out, read_data1_out : out std_logic_vector(31 downto 0);
+        instr_out : out std_logic_vector(31 downto 0);
         rf_raddr1, rf_raddr2, write_addr_out : out std_logic_vector(2 downto 0);
         reg_write, mem_read, mem_write : out std_logic;
-        mem_addr_sel : out std_logic_vector(2 downto 0);
+        stack_access : out std_logic;
         alu_src : out std_logic;
         alu_op : out std_logic_vector(3 downto 0);
         flag_en : out std_logic_vector(2 downto 0);
@@ -39,20 +37,12 @@ begin
                  instr_out(19 downto 17);
     write_addr_out <= instr_out(22 downto 20) when swap_second = '1' else instr_out(25 downto 23);
 
-    -- A held opcode leaves PC at its next word. CALL skips its immediate.
-    -- Neither CALL nor INT consumes a GPR operand, so they can reuse operand A.
-    with opcode select
-        read_data1_out <= pc_plus1 when OP_CALL,
-                          pc when OP_INT,
-                          in_port_data when OP_IN,
-                          rf_rdata1 when others;
-
     decoder : entity work.control_unit
         port map (
             clk => clk, rst_n => rst_n, valid_in => id_valid_raw, issue => issue,
             flush => flush, opcode => opcode, reg_write => reg_write,
             mem_read => mem_read, mem_write => mem_write,
-            mem_addr_sel => mem_addr_sel,
+            stack_access => stack_access,
             alu_src => alu_src, alu_op => alu_op,
             flag_en => flag_en, jz => jz, jn => jn, jc => jc, call_instr => call_instr,
             is_interrupt => is_interrupt, restore_flags => restore_flags,

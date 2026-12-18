@@ -9,15 +9,14 @@ entity reg_id_ex1 is
     port (
         clk                : in  std_logic;
         rst_n              : in  std_logic;
-        read_data1_in      : in  std_logic_vector(31 downto 0);
-        read_data2_in      : in  std_logic_vector(31 downto 0);
+        special_data_in      : in  std_logic_vector(31 downto 0);
         write_addr_in      : in  std_logic_vector(2 downto 0);
         rsrc1_addr_in      : in  std_logic_vector(2 downto 0);
         rsrc2_addr_in      : in  std_logic_vector(2 downto 0);
         reg_write_in       : in  std_logic;
         mem_read_in        : in  std_logic;
         mem_write_in       : in  std_logic;
-        mem_addr_sel_in    : in  std_logic_vector(2 downto 0);
+        stack_access_in    : in  std_logic;
         alu_src_in         : in  std_logic;
         alu_op_in          : in  std_logic_vector(3 downto 0);
         flag_en_in         : in  std_logic_vector(2 downto 0);
@@ -31,15 +30,14 @@ entity reg_id_ex1 is
         swap_first_in      : in  std_logic;
         use_src1_in       : in  std_logic;
         valid_in           : in  std_logic;
-        read_data1_out     : out std_logic_vector(31 downto 0);
-        read_data2_out     : out std_logic_vector(31 downto 0);
+        special_data_out     : out std_logic_vector(31 downto 0);
         write_addr_out     : out std_logic_vector(2 downto 0);
         rsrc1_addr_out     : out std_logic_vector(2 downto 0);
         rsrc2_addr_out     : out std_logic_vector(2 downto 0);
         reg_write_out      : out std_logic;
         mem_read_out       : out std_logic;
         mem_write_out      : out std_logic;
-        mem_addr_sel_out   : out std_logic_vector(2 downto 0);
+        stack_access_out   : out std_logic;
         alu_src_out        : out std_logic;
         alu_op_out         : out std_logic_vector(3 downto 0);
         flag_en_out        : out std_logic_vector(2 downto 0);
@@ -71,15 +69,14 @@ begin
     process(clk)
     begin
         if rising_edge(clk) then
-            read_data1_out     <= read_data1_in;
-            read_data2_out     <= read_data2_in;
+            special_data_out     <= special_data_in;
             write_addr_out     <= write_addr_in;
             rsrc1_addr_out     <= rsrc1_addr_in;
             rsrc2_addr_out     <= rsrc2_addr_in;
             reg_write_out      <= reg_write_in;
             mem_read_out       <= mem_read_in;
             mem_write_out      <= mem_write_in;
-            mem_addr_sel_out   <= mem_addr_sel_in;
+            stack_access_out   <= stack_access_in;
             alu_src_out        <= alu_src_in;
             alu_op_out         <= alu_op_in;
             flag_en_out        <= flag_en_in;

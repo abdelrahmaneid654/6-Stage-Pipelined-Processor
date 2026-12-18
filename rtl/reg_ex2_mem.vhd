@@ -15,7 +15,7 @@ entity reg_ex2_mem is
         reg_write_in      : in  std_logic;
         mem_read_in       : in  std_logic;
         mem_write_in      : in  std_logic;
-        mem_addr_sel_in   : in  std_logic_vector(2 downto 0);
+        stack_access_in   : in  std_logic;
         out_en_in         : in  std_logic;
         valid_in          : in  std_logic;
         alu1_val_out      : out std_logic_vector(31 downto 0);
@@ -24,7 +24,7 @@ entity reg_ex2_mem is
         reg_write_out     : out std_logic;
         mem_read_out      : out std_logic;
         mem_write_out     : out std_logic;
-        mem_addr_sel_out  : out std_logic_vector(2 downto 0);
+        stack_access_out  : out std_logic;
         out_en_out        : out std_logic;
         valid_out         : out std_logic
     );
@@ -51,7 +51,7 @@ begin
             reg_write_out     <= reg_write_in;
             mem_read_out      <= mem_read_in;
             mem_write_out     <= mem_write_in;
-            mem_addr_sel_out  <= mem_addr_sel_in;
+            stack_access_out  <= stack_access_in;
             out_en_out        <= out_en_in;
         end if;
     end process;

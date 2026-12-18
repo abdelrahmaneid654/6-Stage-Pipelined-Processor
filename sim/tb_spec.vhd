@@ -23,6 +23,7 @@ architecture sim of tb_spec is
     signal hold_captures, swap_starts, irq_pushes, irq_vectors, irq_loads : natural := 0;
     signal returns, rtis : natural := 0;
     signal ex2_bypasses, mem_bypasses, wb_bypasses : natural := 0;
+    signal same_edge_reads : natural := 0;
     signal last_return_pc, last_halt_next : word := (others => '0');
 begin
     clk <= not clk after CLOCK_PERIOD / 2;
@@ -55,19 +56,22 @@ begin
         alias ram_q is << signal .tb_spec.dut.ram_q : word >>;
         alias pc_write is << signal .tb_spec.dut.pc_write : std_logic >>;
         alias pc_src is << signal .tb_spec.dut.pc_src : std_logic_vector(1 downto 0) >>;
-        alias branch_target is << signal .tb_spec.dut.branch_target : word >>;
+        alias branch_target is << signal .tb_spec.dut.branch_target : std_logic_vector(15 downto 0) >>;
         alias swap_first is << signal .tb_spec.dut.decode.swap_first : std_logic >>;
         alias pipeline_empty is << signal .tb_spec.dut.pipeline_empty : std_logic >>;
         alias push_irq is << signal .tb_spec.dut.int_save_pc : std_logic >>;
         alias irq_read is << signal .tb_spec.dut.intr_vector_read : std_logic >>;
         alias irq_load is << signal .tb_spec.dut.intr_load_pc : std_logic >>;
-        alias irq_pc is << signal .tb_spec.dut.interrupt_pc : word >>;
         alias ret_redirect is << signal .tb_spec.dut.return_wb : std_logic >>;
         alias rti_complete is << signal .tb_spec.dut.rti_complete : std_logic >>;
         alias ram_we is << signal .tb_spec.dut.ram_we : std_logic >>;
         alias ram_re is << signal .tb_spec.dut.ram_re : std_logic >>;
-        alias fwd_a is << signal .tb_spec.dut.fwd_a : std_logic_vector(1 downto 0) >>;
-        alias fwd_b is << signal .tb_spec.dut.fwd_b : std_logic_vector(1 downto 0) >>;
+        alias fwd_a is << signal .tb_spec.dut.fwd_a_mask : std_logic_vector(3 downto 0) >>;
+        alias fwd_b is << signal .tb_spec.dut.fwd_b_mask : std_logic_vector(3 downto 0) >>;
+        alias wb_writes is << signal .tb_spec.dut.rf_we : std_logic >>;
+        alias wb_dst is << signal .tb_spec.dut.writeback.write_addr_in : std_logic_vector(2 downto 0) >>;
+        alias id_src_a is << signal .tb_spec.dut.hazard.id_rsrc1 : std_logic_vector(2 downto 0) >>;
+        alias id_use_a is << signal .tb_spec.dut.hazard.id_use_rsrc1 : std_logic >>;
         alias ex1_valid is << signal .tb_spec.dut.hazard.ex1_valid : std_logic >>;
         variable expected_pc, saved_instr_pc : word;
         variable ex1_next_pc, ex2_next_pc : word;
@@ -93,8 +97,9 @@ begin
                     when "00" =>
                         check((fetch_instr xor fetch_immediate) = '1', "PC advanced without a fetch grant");
                         expected_pc := std_logic_vector(unsigned(pc) + 1);
-                    when "01" => expected_pc := branch_target;
+                    when "01" => expected_pc := x"0000" & branch_target;
                     when "10" => expected_pc := ram_q;
+                    when "11" => expected_pc := ex2_next_pc;
                     when others => check(false, "invalid PC selector");
                 end case;
             end if;
@@ -115,14 +120,17 @@ begin
             if issue = '1' and fetch_imm = '0' and mem_busy = '1' then
                 independent_issue <= independent_issue + 1;
             end if;
+            if issue = '1' and id_use_a = '1' and wb_writes = '1' and id_src_a = wb_dst then
+                same_edge_reads <= same_edge_reads + 1;
+            end if;
             if ex1_valid = '1' then
-                if fwd_a = "10" or fwd_b = "10" then
+                if fwd_a = "0100" or fwd_b = "0100" then
                     ex2_bypasses <= ex2_bypasses + 1;
                 end if;
-                if fwd_a = "11" or fwd_b = "11" then
+                if fwd_a = "1000" or fwd_b = "1000" then
                     mem_bypasses <= mem_bypasses + 1;
                 end if;
-                if fwd_a = "01" or fwd_b = "01" then
+                if fwd_a = "0010" or fwd_b = "0010" then
                     wb_bypasses <= wb_bypasses + 1;
                 end if;
             end if;
@@ -145,7 +153,7 @@ begin
             if push_irq = '1' then
                 check(pipeline_empty = '1' and ram_we = '1', "interrupt pushed before the pipeline drained");
                 irq_pushes <= irq_pushes + 1;
-                last_return_pc <= irq_pc;
+                last_return_pc <= pc;
             end if;
             if irq_read = '1' then
                 check(prior_push and ram_we = '0' and ram_re = '1', "interrupt vector read was mistimed");
@@ -257,6 +265,8 @@ begin
     begin
         if TEST_NAME = "all_instructions" or TEST_NAME = "call_ret" or TEST_NAME = "hardware_irq" then
             reset_vector := x"00010010";
+        elsif TEST_NAME = "software_irq" then
+            reset_vector := x"00020010";
         end if;
         reset_and_boot;
         if TEST_NAME = "hardware_irq" then
@@ -293,6 +303,8 @@ begin
             expect(out_port, x"7FFFFFFF", "final OUT");
             check(ccr = "0110", "CMP must set N and borrow");
         elsif TEST_NAME = "forwarding" then
+            reg_value(0, 16#55#); -- Same-edge WB then EX1 register-array read.
+            check(same_edge_reads > 0, "WB/write and Decode issue never shared an edge");
             reg_value(3, 11); reg_value(4, 8); reg_value(5, 200); reg_value(6, 11);
             expect(ram(200), x"0000000B", "forwarded store address/data");
             expect(out_port, x"0000000B", "final OUT");
@@ -350,8 +362,9 @@ begin
             check(irq_pushes = 1 and irq_vectors = 1 and irq_loads = 1 and rtis = 1,
                   "held request must be accepted exactly once");
         elsif TEST_NAME = "software_irq" then
+            reg_value(2, 7);
             reg_value(1, 11); reg_value(3, 31); reg_value(4, 47); reg_value(5, 9); reg_value(6, 10);
-            expect(ram(4095), x"00000015", "stacked INT 1 return address");
+            expect(ram(4095), x"00020015", "full-width stacked INT 1 return address");
             expect(out_port, x"0000000B", "final OUT");
             check(ex2_bypasses > 0 and mem_bypasses > 0 and wb_bypasses > 0,
                   "EX2, MEM and WB forwarding must all be exercised");

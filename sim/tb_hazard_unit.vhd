@@ -7,7 +7,7 @@ end entity;
 
 architecture sim of tb_hazard_unit is
     signal mem_busy, fetch_imm, id_valid, ex1_valid, ex2_valid : std_logic := '0';
-    signal hold_valid, use_a, use_b, swap_first, branch_taken : std_logic := '0';
+    signal hold_valid, use_a, use_b, swap_first, serial_int, branch_taken : std_logic := '0';
     signal return_ex2, return_mem, return_wb, stop_fetch, software_flush : std_logic := '0';
     signal intr_pc_write, halt_ex2, halted : std_logic := '0';
     signal pc_write, hold_en, hold_flush, direct_instr, flush_decode : std_logic;
@@ -20,14 +20,14 @@ begin
             ex1_valid => ex1_valid, ex2_valid => ex2_valid, mem_valid => '0', wb_valid => '0',
             hold_valid => hold_valid, id_use_rsrc1 => use_a, id_use_rsrc2 => use_b,
             id_rsrc1 => "001", id_rsrc2 => "010", ex1_rdst => "001", ex2_rdst => "010",
-            ex1_load => '1', ex2_load => '1', swap_first => swap_first,
+            ex1_load => '1', ex2_load => '1', swap_first => swap_first, serial_int => serial_int,
             branch_taken => branch_taken, return_ex2 => return_ex2, return_mem => return_mem,
             return_wb => return_wb, stop_fetch => stop_fetch, intr_pc_write => intr_pc_write,
             software_flush => software_flush, booting => '0', reset_pc_write => '0',
             halt_ex2 => halt_ex2, halted => halted, pc_write => pc_write, pc_src => pc_src,
             hold_en => hold_en, hold_flush => hold_flush, direct_instr => direct_instr,
             flush_decode => flush_decode, fetch_instr => fetch_instr, fetch_immediate => fetch_immediate,
-            id_ex1_valid_out => issue, ex1_ex2_valid_out => ex1_advance, pipeline_empty => empty
+            id_ex1_valid_out => issue, ex1_ex2_valid_out => ex1_advance, pipeline_empty => empty, ex1_match => open, ex2_match => open
         );
 
     stimulus : process
@@ -77,6 +77,13 @@ begin
         wait for 1 ns;
         assert issue = '1' and hold_flush = '1' and pc_write = '0' severity failure;
 
+        stop_fetch <= '0';
+        serial_int <= '1';
+        wait for 1 ns;
+        assert issue = '1' and pc_write = '0' and fetch_instr = '0'
+            report "INT issue must leave its successor in PC for EX1" severity failure;
+        serial_int <= '0';
+
         branch_taken <= '1';
         wait for 1 ns;
         assert pc_write = '1' and pc_src = "01" and flush_decode = '1' and
@@ -98,7 +105,8 @@ begin
         return_wb <= '0';
         software_flush <= '1';
         wait for 1 ns;
-        assert flush_decode = '1' and issue = '0' and ex1_advance = '0' severity failure;
+        assert flush_decode = '1' and issue = '0' and ex1_advance = '0' and
+               pc_write = '1' and pc_src = "11" severity failure;
 
         software_flush <= '0';
         halt_ex2 <= '1';

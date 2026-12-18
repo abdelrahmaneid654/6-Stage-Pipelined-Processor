@@ -14,10 +14,10 @@ entity pc_unit is
     rst_n        : in std_logic;
     pc_write     : in std_logic;
     pc_src       : in std_logic_vector(1 downto 0);
-    imm_target   : in std_logic_vector(31 downto 0);
+    imm_target   : in std_logic_vector(15 downto 0);
+    int_return   : in std_logic_vector(31 downto 0);
     mem_target   : in std_logic_vector(31 downto 0); -- Mem_result
-    pc_out       : out std_logic_vector(31 downto 0);
-    pc_plus1_out : out std_logic_vector(31 downto 0)
+    pc_out       : out std_logic_vector(31 downto 0)
   );
 end entity pc_unit;
 
@@ -33,9 +33,9 @@ begin
   with pc_src select
     next_pc <=
     pc_plus1_signal when "00",
-    imm_target when "01",
+    x"0000" & imm_target when "01",
     mem_target when "10",
-    pc_plus1_signal when others;
+    int_return when others;
 
   process (clk, rst_n)
   begin
@@ -50,6 +50,5 @@ begin
   end process;
 
   pc_out       <= pc_signal;
-  pc_plus1_out <= pc_plus1_signal;
 
 end architecture rtl;

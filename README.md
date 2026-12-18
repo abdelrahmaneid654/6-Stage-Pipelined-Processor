@@ -44,55 +44,55 @@ flowchart LR
     PC["PC · 32 bits"] -->|low 12| MEM
     MEM["Shared synchronous RAM · 4096 × 32"] -->|instruction word| ID
     MEM -->|stalled instruction fields| HOLD["Hold Reg · 17 bits"]
-    PC -->|next word or CALL return PC| ID
+    PC -->|CALL or INT return address| EX1
     HOLD --> ID["ID · decoder and register addresses"]
-    RF["Register file · 8 × 32"] -->|two 32-bit operands| ID
-    ID --> P1["ID/EX1 · 97 bits"]
+    RF["Register file · 8 × 32"] -->|two gated read ports| EX1
+    ID --> P1["ID/EX1 · 63 bits"]
     P1 --> EX1["EX1 · ALU and operand forwarding"]
     MEM -->|immediate word| EX1
-    EX1 --> P2["EX1/EX2 · 65 bits"]
+    EX1 --> P2["EX1/EX2 · 63 bits"]
     P2 --> EX2["EX2 · target, flags and effective address"]
-    EX2 -->|target| PC
-    EX2 --> P3["EX2/MEM · 55 bits"]
+    EX2 -->|branch target or INT return address| PC
+    EX2 --> P3["EX2/MEM · 53 bits"]
     P3 --> ARB["MEM · RAM address/data mux and SP"]
     ARB -->|12-bit address and 32-bit data| MEM
     P3 --> P4["MEM/WB · 39 bits"]
     P4 --> WB["WB · write-back and OUT"]
-    MEM -->|load result or vector| WB
+    MEM -->|load result| WB
     MEM -->|vector or return address| PC
-    WB -->|register write and bypass| RF
+    WB -->|register write| RF
     WB -->|32-bit bypass| EX1
     P2 -->|32-bit bypass| EX1
     P3 -->|32-bit bypass| EX1
     IRQ["Interrupt FSM"] -->|stack push and vector ownership| ARB
 ```
 
-The five named registers, including their valid bits, went from 449 to 273
-declared bits. The Hold Register keeps the 16 decoded instruction bits. While
-Decode holds an opcode, the live PC still points to its next word. CALL uses
-the same PC incrementer as Fetch to skip its immediate. CALL and INT use the
-operand-A and ALU-result lanes for their return addresses. EX2 keeps a 12-bit
-forwarded base and a 16-bit immediate, and its address adder operates on the low
-12 address bits. The architecturally visible PC and SP stay 32 bits wide.
+The five named registers contain 235 declared bits, down from 273 after the
+first optimization pass. Decode registers source addresses. EX1 reads the
+register array after the issue edge, so a GPR write on that edge is already
+visible. This removes the operand-B pipeline word and the separate WB-to-ID
+bypass muxes. The input port still samples at issue. CALL uses the PC after
+its immediate fetch, and INT defers younger fetch for its issue edge so that
+EX1 sees the INT successor. Both use the existing ALU-result lane.
 
-ADD, SUB and INC share one carry chain. SHL and SHR share one right barrel
-shifter by reversing the bit order for SHL. A low barrel bit supplies the
-last discarded bit for SHL. Stack increment and decrement also share one
-carry chain. Pipeline payloads are ignored when invalid, so pipeline bubbles
-clear validity without clearing every data and control field.
+ADD, SUB and INC share one carry chain. SHL and SHR share one barrel shifter
+with the last discarded SHL bit available for carry. Pass-through, NOT and
+AND share one logical result path. The EX2 effective-address adder still
+runs independently of the EX1 ALU. The PC and SP remain 32 bits wide.
 
-These are RTL structure counts. Actual ALM packing and M10K mapping require a
-Quartus fitter report.
-
+The counts describe the source design. This pass has no Quartus fitter report.
 - **Data hazards.** The Hazard Unit compares Decode's used source registers against
   valid loads in EX1 and EX2. It holds Decode, inserts a bubble and lets older
   stages advance. The forwarding unit prefers EX2, then MEM, then WB, and excludes
-  load addresses. Both operands can be forwarded before the immediate mux.
+  load addresses. Four registered match bits reuse the Decode comparisons
+  for the EX2 and MEM sources. One-hot controls combine register reads, bypass
+  data, immediates and special inputs without cascaded operand muxes.
 - **Shared RAM and multiword operations.** A valid MEM access owns the RAM before
   fetch. Decode can still issue an independent one-word instruction. An immediate
   is requested on the same edge that its opcode issues into EX1, so EX1 sees the
   RAM output directly for the entire cycle. Fetch registers validity only for
-  opcode reads. The Hold Register retains the opcode during
+  opcode reads. One stack bit travels with the read/write controls. MEM decodes
+  these controls into address enables. The Hold Register retains the opcode during
   either a dependency or a denied immediate request.
 - **SWAP.** The decoder checks both source registers before issuing the first write.
   It keeps the original opcode in the Hold Register through the second issue.
@@ -104,9 +104,9 @@ Quartus fitter report.
   younger instructions, lets older writes finish and holds execution until reset.
 - **Interrupts.** The dedicated FSM runs Idle → Drain → PushPC → ReadVector → LoadPC.
   Hardware stops new opcode fetch but lets admitted instructions finish. Software
-  INT in EX2 flushes younger instructions and records its return address. The
+  INT in EX2 flushes younger instructions and puts its return address in PC. The
   interrupt FSM then owns RAM and SP directly after the pipeline empties. PushPC
-  saves CCR and writes the return address at SP before decrementing it. ReadVector
+  saves CCR and writes the live PC at SP before decrementing it. ReadVector
   requests M[1] or M[index + 2]. LoadPC consumes the registered response. RTI restores
   CCR and releases the interrupt handler state. New hardware edges during entry or
   a handler are discarded. A previously accepted hardware request can wait if an

@@ -3,49 +3,35 @@ use ieee.std_logic_1164.all;
 
 entity forwarding_unit is
     port (
-        id_ex1_rsrc1, id_ex1_rsrc2 : in std_logic_vector(2 downto 0);
-        id_ex1_use_a : in std_logic;
-        ex1_ex2_valid, ex1_ex2_regwr, ex1_ex2_mem_read, ex1_ex2_swap_first : in std_logic;
-        ex1_ex2_rdst : in std_logic_vector(2 downto 0);
-        ex2_mem_valid, ex2_mem_regwr, ex2_mem_mem_read : in std_logic;
-        ex2_mem_rdst : in std_logic_vector(2 downto 0);
-        mem_wb_valid, mem_wb_regwr : in std_logic;
-        mem_wb_rdst : in std_logic_vector(2 downto 0);
-        fwd_a_sel, fwd_b_sel : out std_logic_vector(1 downto 0)
+        rsrc1, rsrc2, wb_rdst : in std_logic_vector(2 downto 0);
+        ex2_match, mem_match : in std_logic_vector(1 downto 0);
+        use_reg_a, use_reg_b : in std_logic;
+        ex2_writer, ex2_load, mem_writer, mem_load, wb_writer : in std_logic;
+        fwd_a_mask, fwd_b_mask : out std_logic_vector(3 downto 0)
     );
 end entity;
 
 architecture rtl of forwarding_unit is
-    signal ex2_write, mem_write, wb_write : std_logic;
-    signal a_sel : std_logic_vector(1 downto 0);
-
-    function select_source(
-        source, ex2_dst, mem_dst, wb_dst : std_logic_vector(2 downto 0);
-        ex2_en, mem_en, wb_en, ex2_load, mem_load : std_logic
-    ) return std_logic_vector is
-    begin
-        if ex2_en = '1' and source = ex2_dst then
-            if ex2_load = '0' then
-                return "10";
-            end if;
-        elsif mem_en = '1' and source = mem_dst then
-            if mem_load = '0' then
-                return "11";
-            end if;
-        elsif wb_en = '1' and source = wb_dst then
-            return "01";
-        end if;
-        return "00";
-    end function;
+    signal ex2_hits, mem_hits, wb_hits, register_use : std_logic_vector(1 downto 0);
+    type mask_pair is array (0 to 1) of std_logic_vector(3 downto 0);
+    signal select_data : mask_pair;
 begin
-    -- When the second SWAP operation is in EX1, ignore the first write in EX2.
-    ex2_write <= ex1_ex2_valid and ex1_ex2_regwr and
-                 not ex1_ex2_swap_first;
-    mem_write <= ex2_mem_valid and ex2_mem_regwr;
-    wb_write <= mem_wb_valid and mem_wb_regwr;
-    a_sel <= select_source(id_ex1_rsrc1, ex1_ex2_rdst, ex2_mem_rdst, mem_wb_rdst,
-                           ex2_write, mem_write, wb_write, ex1_ex2_mem_read, ex2_mem_mem_read);
-    fwd_a_sel <= a_sel when id_ex1_use_a = '1' else "00";
-    fwd_b_sel <= select_source(id_ex1_rsrc2, ex1_ex2_rdst, ex2_mem_rdst, mem_wb_rdst,
-                               ex2_write, mem_write, wb_write, ex1_ex2_mem_read, ex2_mem_mem_read);
+    register_use <= use_reg_b & use_reg_a;
+    wb_hits(0) <= '1' when rsrc1 = wb_rdst and wb_writer = '1' else '0';
+    wb_hits(1) <= '1' when rsrc2 = wb_rdst and wb_writer = '1' else '0';
+
+    operand : for source in 0 to 1 generate
+        ex2_hits(source) <= ex2_writer and ex2_match(source);
+        mem_hits(source) <= mem_writer and mem_match(source) and not ex2_hits(source);
+        -- A younger load blocks older matches even before its data is ready.
+        select_data(source)(2) <= register_use(source) and ex2_hits(source) and not ex2_load;
+        select_data(source)(3) <= register_use(source) and mem_hits(source) and not mem_load;
+        select_data(source)(1) <= register_use(source) and wb_hits(source) and
+                                  not (ex2_hits(source) or mem_hits(source));
+        select_data(source)(0) <= register_use(source) and
+                                  not (select_data(source)(1) or select_data(source)(2) or
+                                       select_data(source)(3));
+    end generate;
+    fwd_a_mask <= select_data(0);
+    fwd_b_mask <= select_data(1);
 end architecture;
