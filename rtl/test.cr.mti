@@ -8,16 +8,6 @@ QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Compiling entity control_unit
 -- Compiling architecture rtl of control_unit
 
-} {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/ram_m10k.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/ram_m10k.vhd}
-QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
--- Loading package STANDARD
--- Loading package TEXTIO
--- Loading package std_logic_1164
--- Loading package NUMERIC_STD
--- Loading package pkg_cpu
--- Compiling entity ram_m10k
--- Compiling architecture rtl of ram_m10k
-
 } {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/reg_ex1_ex2.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/reg_ex1_ex2.vhd}
 QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Loading package STANDARD
@@ -26,17 +16,6 @@ QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Loading package pkg_cpu
 -- Compiling entity reg_ex1_ex2
 -- Compiling architecture rtl of reg_ex1_ex2
-
-} {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/stage_ex1.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/stage_ex1.vhd}
-QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
--- Loading package STANDARD
--- Loading package TEXTIO
--- Loading package std_logic_1164
--- Loading package NUMERIC_STD
--- Loading package pkg_cpu
--- Compiling entity stage_ex1
--- Compiling architecture rtl of stage_ex1
--- Loading entity alu1
 
 } {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/stage_ex2.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/stage_ex2.vhd}
 QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
@@ -106,17 +85,6 @@ QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Compiling entity flag_reg
 -- Compiling architecture rtl of flag_reg
 
-} {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/sign_extend.vhd} {2 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/sign_extend.vhd}
-QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
--- Loading package STANDARD
--- Loading package TEXTIO
--- Loading package std_logic_1164
--- Loading package NUMERIC_STD
--- Loading package pkg_cpu
--- Compiling entity sign_extend
--- Compiling architecture rtl of sign_extend
-** Warning: E:/CMP29/Year 2/Projects/Processor_Project/rtl/sign_extend.vhd(21): (vcom-1514) Range choice direction (downto) does not determine aggregate index range direction (to).
-
 } {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/stage_id.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/stage_id.vhd}
 QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Loading package STANDARD
@@ -129,15 +97,16 @@ QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Loading entity sign_extend
 -- Loading entity control_unit
 
-} {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/hazard_unit.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/hazard_unit.vhd}
+} {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/sign_extend.vhd} {2 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/sign_extend.vhd}
 QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Loading package STANDARD
 -- Loading package TEXTIO
 -- Loading package std_logic_1164
 -- Loading package NUMERIC_STD
 -- Loading package pkg_cpu
--- Compiling entity hazard_unit
--- Compiling architecture rtl of hazard_unit
+-- Compiling entity sign_extend
+-- Compiling architecture rtl of sign_extend
+** Warning: E:/CMP29/Year 2/Projects/Processor_Project/rtl/sign_extend.vhd(21): (vcom-1514) Range choice direction (downto) does not determine aggregate index range direction (to).
 
 } {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/pkg_cpu.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/pkg_cpu.vhd}
 QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
@@ -146,43 +115,14 @@ QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Loading package std_logic_1164
 -- Compiling package pkg_cpu
 
-} {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/stage_mem.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/stage_mem.vhd}
+} {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/reg_ex2_mem.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/reg_ex2_mem.vhd}
 QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Loading package STANDARD
 -- Loading package TEXTIO
 -- Loading package std_logic_1164
--- Loading package NUMERIC_STD
 -- Loading package pkg_cpu
--- Compiling entity stage_mem
--- Compiling architecture rtl of stage_mem
--- Loading entity sp_unit
-
-} {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/processor_top.vhd} {2 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/processor_top.vhd}
-QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
--- Loading package STANDARD
--- Loading package TEXTIO
--- Loading package std_logic_1164
--- Loading package NUMERIC_STD
--- Loading package pkg_cpu
--- Compiling entity processor_top
--- Compiling architecture structural of processor_top
--- Loading entity ram_m10k
--- Loading entity reg_file
--- Loading entity pc_unit
--- Loading entity reg_hold
--- Loading entity stage_id
--- Loading entity reg_id_ex1
--- Loading entity stage_ex1
--- Loading entity flag_reg
--- Loading entity reg_ex1_ex2
--- Loading entity stage_ex2
--- Loading entity reg_ex2_mem
--- Loading entity stage_mem
--- Loading entity reg_mem_wb
--- Loading entity stage_wb
--- Loading entity forwarding_unit
--- Loading entity hazard_unit
-** Warning: E:/CMP29/Year 2/Projects/Processor_Project/rtl/processor_top.vhd(244): (vcom-1514) Range choice direction (downto) does not determine aggregate index range direction (to).
+-- Compiling entity reg_ex2_mem
+-- Compiling architecture rtl of reg_ex2_mem
 
 } {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/pc_unit.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/pc_unit.vhd}
 QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
@@ -194,15 +134,6 @@ QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Compiling entity pc_unit
 -- Compiling architecture rtl of pc_unit
 
-} {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/reg_ex2_mem.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/reg_ex2_mem.vhd}
-QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
--- Loading package STANDARD
--- Loading package TEXTIO
--- Loading package std_logic_1164
--- Loading package pkg_cpu
--- Compiling entity reg_ex2_mem
--- Compiling architecture rtl of reg_ex2_mem
-
 } {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/alu1.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/alu1.vhd}
 QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Loading package STANDARD
@@ -212,15 +143,6 @@ QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Loading package pkg_cpu
 -- Compiling entity alu1
 -- Compiling architecture rtl of alu1
-
-} {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/reg_mem_wb.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/reg_mem_wb.vhd}
-QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
--- Loading package STANDARD
--- Loading package TEXTIO
--- Loading package std_logic_1164
--- Loading package pkg_cpu
--- Compiling entity reg_mem_wb
--- Compiling architecture rtl of reg_mem_wb
 
 } {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/alu2.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/alu2.vhd}
 QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
@@ -232,14 +154,13 @@ QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Compiling entity alu2
 -- Compiling architecture rtl of alu2
 
-} {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/reg_file.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/reg_file.vhd}
+} {} {}} {E:/CMP29/Year 2/Projects/Processor_Project/rtl/reg_mem_wb.vhd} {1 {vcom -work work -2008 -explicit -vopt -stats=none {E:/CMP29/Year 2/Projects/Processor_Project/rtl/reg_mem_wb.vhd}
 QuestaSim-64 vcom 2021.1 Compiler 2021.01 Jan 19 2021
 -- Loading package STANDARD
 -- Loading package TEXTIO
 -- Loading package std_logic_1164
--- Loading package NUMERIC_STD
 -- Loading package pkg_cpu
--- Compiling entity reg_file
--- Compiling architecture rtl of reg_file
+-- Compiling entity reg_mem_wb
+-- Compiling architecture rtl of reg_mem_wb
 
 } {} {}}

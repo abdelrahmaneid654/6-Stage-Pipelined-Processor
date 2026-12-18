@@ -20,6 +20,9 @@ end entity ram_m10k;
 architecture rtl of ram_m10k is
     type ram is array (0 to 4095) of std_logic_vector(31 downto 0);
 
+    -- Used by simulation only (reads the text .mem file with textio).
+    -- Quartus cannot evaluate this at synthesis, so the call is hidden from it
+    -- with translate_off/on below.
     impure function load_ram(filename : string) return ram is
         file     f   : text open read_mode is filename;
         variable l   : line;
@@ -39,7 +42,14 @@ architecture rtl of ram_m10k is
         return tmp;
     end function load_ram;
 
-    signal ram1 : ram := load_ram(INIT_FILE);
+    signal ram1 : ram
+-- synthesis translate_off
+        := load_ram(INIT_FILE)
+-- synthesis translate_on
+    ;
+
+    attribute ramstyle : string;
+    attribute ramstyle of ram1 : signal is "M10K";
 
 begin
     process(clk)

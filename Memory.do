@@ -6,7 +6,7 @@
 quit -sim
 
 set proj_dir "E:/CMP29/Year 2/Projects/Processor_Project"
-set mem_file "test/my_test.mem"
+set mem_file "test/Memory.mem"
 set run_time "1us"
 set int_pc   ""
 

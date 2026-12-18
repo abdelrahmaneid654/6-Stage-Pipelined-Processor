@@ -4,6 +4,12 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.pkg_cpu.all;
 
+-- Area-optimised ALU1.
+--   * ADD / SUB / INC share ONE 32-bit adder  (SUB = A + ~B + 1, INC = A + 0 + 1)
+--   * SHL / SHR share ONE barrel shifter      (SHL = reverse -> shift right -> reverse)
+-- Functionally identical to the original alu1 (same result, same C/N/Z),
+-- including: C = borrow for SUB, SHL carry = last bit shifted out,
+-- SHR leaves C unchanged, shift amount >= 32 gives 0.
 entity alu1 is
     port (
         op_a      : in  std_logic_vector(31 downto 0);
@@ -17,69 +23,120 @@ end entity alu1;
 
 architecture rtl of alu1 is
 
-    signal temp : unsigned(32 downto 0);
-    signal res  : std_logic_vector(31 downto 0);
+    -- adder
+    signal add_b    : std_logic_vector(31 downto 0);
+    signal add_cin  : std_logic;
+    signal add_sum  : unsigned(33 downto 0);   -- {carry, result(31:0), junk}
 
-    signal shift_amount : integer range 0 to 32;
-    signal shift_carry : std_logic;
+    -- shifter
+    signal is_shl   : std_logic;
+    signal rev_a    : std_logic_vector(31 downto 0);
+    signal sh_in    : std_logic_vector(31 downto 0);
+    signal sh_big   : std_logic;               -- amount >= 32
+    signal sh_n     : integer range 0 to 31;
+    signal sh_w     : unsigned(32 downto 0);
+    signal sh_s     : unsigned(32 downto 0);
+    signal sh_data  : std_logic_vector(31 downto 0);
+    signal sh_rev   : std_logic_vector(31 downto 0);
+    signal sh_carry : std_logic;
+
+    signal res      : std_logic_vector(31 downto 0);
+    signal c_out    : std_logic;
 
 begin
 
-    shift_amount <= 32 when unsigned(op_b) >= 32
-                    else to_integer(unsigned(op_b(4 downto 0)));
+    ----------------------------------------------------------------------------
+    -- Single adder / subtractor / incrementer
+    ----------------------------------------------------------------------------
+    add_b   <= op_b       when alu_op = ALU_ADD else
+               not op_b   when alu_op = ALU_SUB else
+               (others => '0');                           -- ALU_INC
 
-    shift_carry <= '0' when unsigned(op_b) > 32 else
-                   carry_in when shift_amount = 0 else
-                   op_a(32 - shift_amount);
+    add_cin <= '1' when (alu_op = ALU_SUB or alu_op = ALU_INC) else '0';
 
-    with alu_op select
-        temp <=
-            unsigned(carry_in & op_a)
-                when ALU_PASS_A,
+    -- carry-in trick: append cin as an extra LSB on both operands
+    add_sum <= unsigned('0' & op_a & '1') + unsigned('0' & add_b & add_cin);
 
-            unsigned(carry_in & op_b)
-                when ALU_PASS_B,
+    ----------------------------------------------------------------------------
+    -- Single barrel shifter (logical shift right on a possibly reversed input)
+    ----------------------------------------------------------------------------
+    is_shl <= '1' when alu_op = ALU_SHL else '0';
 
-            unsigned(carry_in & (not op_a))
-                when ALU_NOT,
+    gen_rev : for i in 0 to 31 generate
+        rev_a(i) <= op_a(31 - i);
+    end generate;
 
-            unsigned('0' & op_a) + 1
-                when ALU_INC,
+    sh_in  <= rev_a when is_shl = '1' else op_a;
 
-            unsigned('0' & op_a) + unsigned('0' & op_b)
-                when ALU_ADD,
+    sh_big <= '0' when op_b(31 downto 5) = (26 downto 0 => '0') else '1';
+    sh_n   <= to_integer(unsigned(op_b(4 downto 0)));
 
-            unsigned('0' & op_a) - unsigned('0' & op_b)
-                when ALU_SUB,
+    sh_w   <= unsigned(sh_in & '0');                      -- bit0 = 0
+    sh_s   <= shift_right(sh_w, sh_n);
 
-            unsigned(carry_in & (op_a and op_b))
-                when ALU_AND,
+    sh_data <= (others => '0') when sh_big = '1' else std_logic_vector(sh_s(32 downto 1));
 
-            shift_carry & shift_left(unsigned(op_a), shift_amount)
-                when ALU_SHL,
+    gen_unrev : for i in 0 to 31 generate
+        sh_rev(i) <= sh_data(31 - i);
+    end generate;
 
-            carry_in & shift_right(unsigned(op_a), shift_amount)
-                when ALU_SHR,
+    -- SHL carry: last bit shifted out (a(32-n)); n=0 keeps carry; n=32 -> a(0); n>32 -> 0
+    sh_carry <= op_a(0)  when op_b = x"00000020" else
+                '0'      when sh_big = '1'       else
+                carry_in when sh_n = 0           else
+                sh_s(0);
 
-            unsigned'('1' & x"00000000" )
-                when ALU_SETC,
+    ----------------------------------------------------------------------------
+    -- Result / carry select
+    ----------------------------------------------------------------------------
+    process (all)
+    begin
+        res   <= (others => '0');
+        c_out <= carry_in;
 
-            unsigned'(carry_in & x"00000000")
-                when others;
+        case alu_op is
+            when ALU_PASS_A =>
+                res <= op_a;
 
-    res <= std_logic_vector(temp(31 downto 0));
+            when ALU_PASS_B =>
+                res <= op_b;
+
+            when ALU_NOT =>
+                res <= not op_a;
+
+            when ALU_INC | ALU_ADD =>
+                res   <= std_logic_vector(add_sum(32 downto 1));
+                c_out <= add_sum(33);
+
+            when ALU_SUB =>
+                res   <= std_logic_vector(add_sum(32 downto 1));
+                c_out <= not add_sum(33);                 -- C = borrow
+
+            when ALU_AND =>
+                res <= op_a and op_b;
+
+            when ALU_SHL =>
+                res   <= sh_rev;
+                c_out <= sh_carry;
+
+            when ALU_SHR =>
+                res <= sh_data;                           -- C unchanged
+
+            when ALU_SETC =>
+                c_out <= '1';
+
+            when others =>
+                null;
+        end case;
+    end process;
 
     result <= res;
 
-    flags_out(FLAG_C) <= temp(32);
-
+    flags_out(FLAG_C) <= c_out;
     flags_out(FLAG_N) <= res(31);
-
-    flags_out(FLAG_Z) <= '1' when res = x"00000000"
-                         else '0';
+    flags_out(FLAG_Z) <= '1' when res = x"00000000" else '0';
 
 end architecture rtl;
-
 
 ===== alu2.vhd =====
 --------------------------------------------------------------------------------
@@ -190,7 +247,7 @@ begin
   process(clk, rst_n)
   begin
     if rst_n = '0' then
-      state_reg <= normal;
+      state_reg <= reset;
       hw_pending <= '0'; -- modified by eid
       stored_index_bit <= '0'; -- modified by eid
     elsif rising_edge(clk) then
@@ -267,7 +324,6 @@ begin
 
         case state_reg is
             
-
             -- formulating instruction 2, to read from memory
             when sw_intr =>
                 is_interrupt_sw <= '1'; -- to tell hu to send valid 0
@@ -1085,6 +1141,7 @@ begin
             pc_src            <= "01"; -- Branch/Jump target
             id_ex1_valid_out  <= '0';  -- flush second instruction after branch
             ex1_ex2_valid_out <= '0';  -- flush first instruction after branch
+        
 
         elsif (load_pc_from_mem = '1') then
             pc_write         <= '1';
@@ -2052,11 +2109,14 @@ end entity ram_m10k;
 architecture rtl of ram_m10k is
     type ram is array (0 to 4095) of std_logic_vector(31 downto 0);
 
+    -- Used by simulation only (reads the text .mem file with textio).
+    -- Quartus cannot evaluate this at synthesis, so the call is hidden from it
+    -- with translate_off/on below.
     impure function load_ram(filename : string) return ram is
         file     f   : text open read_mode is filename;
         variable l   : line;
         variable tmp : ram := (others => (others => '0'));
-        variable val : std_logic_vector(31 downto 0);
+        variable val : bit_vector(31 downto 0);
         variable idx : integer := 0;
         variable ok  : boolean;
     begin
@@ -2064,14 +2124,21 @@ architecture rtl of ram_m10k is
             readline(f, l);
             hread(l, val, ok);
             if ok then
-                tmp(idx) := val;
+                tmp(idx) := to_stdlogicvector(val);
                 idx := idx + 1;
             end if;
         end loop;
         return tmp;
     end function load_ram;
 
-    signal ram1 : ram := load_ram(INIT_FILE);
+    signal ram1 : ram
+-- synthesis translate_off
+        := load_ram(INIT_FILE)
+-- synthesis translate_on
+    ;
+
+    attribute ramstyle : string;
+    attribute ramstyle of ram1 : signal is "M10K";
 
 begin
     process(clk)
@@ -2343,8 +2410,15 @@ end architecture rtl;
 ===== reg_file.vhd =====
 --------------------------------------------------------------------------------
 -- File        : reg_file.vhd
--- Owner       : [P2] Member 2
--- Description : 8 x 32-bit Register File with 2 read ports, 1 write port, and WB->ID bypass.
+-- Description : 8 x 32-bit Register File, 2 read ports, 1 write port,
+--               WB->ID bypass.
+--
+-- USE_MLAB = true  : two identical copies of the array (one per read port) are
+--                    inferred as MLAB LUT-RAM with asynchronous read. This is
+--                    much smaller than 256 flip-flops + two 8:1 mux trees.
+--                    Trade-off: RAM cannot be cleared by rst_n. Registers hold
+--                    0 only at power-up / start of simulation (initial value).
+-- USE_MLAB = false : original flip-flop version (rst_n clears all registers).
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -2355,7 +2429,7 @@ entity reg_file is
   port (
     clk        : in std_logic;
     rst_n      : in std_logic;
-    reg_write  : in std_logic; -- enable signal from the control unit
+    reg_write  : in std_logic;
     read_addr1 : in std_logic_vector(2 downto 0);
     read_addr2 : in std_logic_vector(2 downto 0);
     write_addr : in std_logic_vector(2 downto 0);
@@ -2366,32 +2440,58 @@ entity reg_file is
 end entity reg_file;
 
 architecture rtl of reg_file is
+  constant USE_MLAB : boolean := true;
 
   type regs_array is array(0 to 7) of std_logic_vector(31 downto 0);
-  signal regs : regs_array;
 
+  -- "regs" keeps the same name as before so existing wave do-files still work
+  signal regs   : regs_array := (others => (others => '0'));
+  signal regs_b : regs_array := (others => (others => '0')); -- 2nd read port copy
+
+  attribute ramstyle : string;
+  attribute ramstyle of regs   : signal is "MLAB, no_rw_check";
+  attribute ramstyle of regs_b : signal is "MLAB, no_rw_check";
+
+  signal raw1 : std_logic_vector(31 downto 0);
+  signal raw2 : std_logic_vector(31 downto 0);
 begin
-  -- TODO [P2]: Implement 8x32 register array + internal WB -> ID bypass
 
-  process (clk, rst_n)
-  begin
-    if (rst_n = '0') then
-      regs <= (others => (others => '0'));
-    elsif (rising_edge(clk)) then
-      if (reg_write = '1') then
-        regs(to_integer(unsigned(write_addr))) <= write_data;
+  gen_mlab : if USE_MLAB generate
+    process (clk)
+    begin
+      if rising_edge(clk) then
+        if reg_write = '1' then
+          regs  (to_integer(unsigned(write_addr))) <= write_data;
+          regs_b(to_integer(unsigned(write_addr))) <= write_data;
+        end if;
       end if;
-    end if;
-  end process;
-  read_data1 <= write_data when (reg_write = '1' and read_addr1 = write_addr)
-    else
-    regs(to_integer(unsigned(read_addr1)));
+    end process;
 
-  read_data2 <= write_data when (reg_write = '1' and read_addr2 = write_addr)
-    else
-    regs(to_integer(unsigned(read_addr2)));
+    raw1 <= regs  (to_integer(unsigned(read_addr1)));
+    raw2 <= regs_b(to_integer(unsigned(read_addr2)));
+  end generate;
+
+  gen_ff : if not USE_MLAB generate
+    process (clk, rst_n)
+    begin
+      if rst_n = '0' then
+        regs <= (others => (others => '0'));
+      elsif rising_edge(clk) then
+        if reg_write = '1' then
+          regs(to_integer(unsigned(write_addr))) <= write_data;
+        end if;
+      end if;
+    end process;
+
+    raw1 <= regs(to_integer(unsigned(read_addr1)));
+    raw2 <= regs(to_integer(unsigned(read_addr2)));
+  end generate;
+
+  -- WB -> ID bypass (unchanged behaviour)
+  read_data1 <= write_data when (reg_write = '1' and read_addr1 = write_addr) else raw1;
+  read_data2 <= write_data when (reg_write = '1' and read_addr2 = write_addr) else raw2;
+
 end architecture rtl;
-
 
 ===== reg_hold.vhd =====
 --------------------------------------------------------------------------------
@@ -2751,6 +2851,7 @@ architecture rtl of stage_ex1 is
     signal forward_a : std_logic_vector(31 downto 0);
     signal forward_b : std_logic_vector(31 downto 0);
     signal alu_b     : std_logic_vector(31 downto 0);
+    signal imm_hi    : std_logic_vector(15 downto 0);
 
 begin
 
@@ -2772,8 +2873,13 @@ begin
             mem_alu1_val  when "11",
             read_data2_in when others;
 
+    -- Immediate extension: LDM (the only alu_src='1' + PASS_B instruction)
+    -- loads Imm<15:0> zero-extended; all other immediates stay sign-extended.
+    imm_hi <= (others => '0') when alu_op_in = ALU_PASS_B
+              else (others => imm_ext_in(15));
+
     -- ALU Source MUX
-    alu_b <= imm_ext_in when alu_src_in = '1'
+    alu_b <= (imm_hi & imm_ext_in(15 downto 0)) when alu_src_in = '1'
              else forward_b;
 
     -- Forwarded register value
@@ -2791,7 +2897,6 @@ begin
         );
 
 end architecture rtl;
-
 
 ===== stage_ex2.vhd =====
 --------------------------------------------------------------------------------
@@ -3138,7 +3243,8 @@ begin
                       mem_addr_sel_in  when INT_read_pc ='1' else
                       mem_addr_sel_in when valid_in = '1'    else
                       "111";
-
+                      
+    final_mem_addr_sel<=mux_addr_valid;
     is_interrupt_out<=is_interrupt_in;
     sp : entity work.sp_unit 
       port map(

@@ -27,6 +27,7 @@ architecture rtl of stage_ex1 is
     signal forward_a : std_logic_vector(31 downto 0);
     signal forward_b : std_logic_vector(31 downto 0);
     signal alu_b     : std_logic_vector(31 downto 0);
+    signal imm_hi    : std_logic_vector(15 downto 0);
 
 begin
 
@@ -48,8 +49,13 @@ begin
             mem_alu1_val  when "11",
             read_data2_in when others;
 
+    -- Immediate extension: LDM (the only alu_src='1' + PASS_B instruction)
+    -- loads Imm<15:0> zero-extended; all other immediates stay sign-extended.
+    imm_hi <= (others => '0') when alu_op_in = ALU_PASS_B
+              else (others => imm_ext_in(15));
+
     -- ALU Source MUX
-    alu_b <= imm_ext_in when alu_src_in = '1'
+    alu_b <= (imm_hi & imm_ext_in(15 downto 0)) when alu_src_in = '1'
              else forward_b;
 
     -- Forwarded register value
@@ -67,4 +73,3 @@ begin
         );
 
 end architecture rtl;
-
