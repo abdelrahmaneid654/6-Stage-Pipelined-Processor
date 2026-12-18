@@ -1,7 +1,7 @@
 --------------------------------------------------------------------------------
 -- File        : reg_id_ex1.vhd
--- Description : ID/EX1 Pipeline Register — Total = 113 bits
---               Data (85 bits) + Control (28 bits).
+-- Description : ID/EX1 Pipeline Register â€” Total = 133 bits
+--               Data (105 bits) + Control (28 bits).
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -13,10 +13,10 @@ entity reg_id_ex1 is
         rst_n              : in  std_logic;
         en                 : in  std_logic;
         flush              : in  std_logic;
-        -- Data Inputs (85 bits)
+        -- Data Inputs (105 bits)
         read_data1_in      : in  std_logic_vector(31 downto 0);
         read_data2_in      : in  std_logic_vector(31 downto 0);
-        pc_val_in          : in  std_logic_vector(11 downto 0);
+        pc_val_in          : in  std_logic_vector(31 downto 0);
         write_addr_in      : in  std_logic_vector(2 downto 0);
         rsrc1_addr_in      : in  std_logic_vector(2 downto 0);
         rsrc2_addr_in      : in  std_logic_vector(2 downto 0);
@@ -36,16 +36,16 @@ entity reg_id_ex1 is
         jn_in              : in  std_logic;
         jc_in              : in  std_logic;
         call_instr_in      : in  std_logic;
-        store_flags_in     : in  std_logic;
+        is_interrupt_in     : in  std_logic;
         preserve_flags_in  : in  std_logic;
         out_en_in          : in  std_logic;
         swap_first_in      : in  std_logic;
-        select_in_in       : in  std_logic;
+        use_src1_in       : in  std_logic;
         valid_in           : in  std_logic;
-        -- Data Outputs (85 bits)
+        -- Data Outputs (105 bits)
         read_data1_out     : out std_logic_vector(31 downto 0);
         read_data2_out     : out std_logic_vector(31 downto 0);
-        pc_val_out         : out std_logic_vector(11 downto 0);
+        pc_val_out         : out std_logic_vector(31 downto 0);
         write_addr_out     : out std_logic_vector(2 downto 0);
         rsrc1_addr_out     : out std_logic_vector(2 downto 0);
         rsrc2_addr_out     : out std_logic_vector(2 downto 0);
@@ -65,11 +65,11 @@ entity reg_id_ex1 is
         jn_out             : out std_logic;
         jc_out             : out std_logic;
         call_instr_out     : out std_logic;
-        store_flags_out    : out std_logic;
+        is_interrupt_out    : out std_logic;
         preserve_flags_out : out std_logic;
         out_en_out         : out std_logic;
         swap_first_out     : out std_logic;
-        select_in_out      : out std_logic;
+        use_src1_out      : out std_logic;
         valid_out          : out std_logic
     );
 end entity reg_id_ex1;
@@ -100,11 +100,11 @@ begin
             jn_out             <= '0';
             jc_out             <= '0';
             call_instr_out     <= '0';
-            store_flags_out    <= '0';
+            is_interrupt_out    <= '0';
             preserve_flags_out <= '0';
             out_en_out         <= '0';
             swap_first_out     <= '0';
-            select_in_out      <= '0';
+            use_src1_out      <= '0';
             valid_out          <= '0';
         elsif rising_edge(clk) then
             if flush = '1' then
@@ -123,11 +123,11 @@ begin
                 jn_out             <= '0';
                 jc_out             <= '0';
                 call_instr_out     <= '0';
-                store_flags_out    <= '0';
+                is_interrupt_out    <= '0';
                 preserve_flags_out <= '0';
                 out_en_out         <= '0';
                 swap_first_out     <= '0';
-                select_in_out      <= '0';
+                use_src1_out      <= '0';
                 valid_out          <= '0';
             elsif en = '1' then
                 read_data1_out     <= read_data1_in;
@@ -151,11 +151,11 @@ begin
                 jn_out             <= jn_in;
                 jc_out             <= jc_in;
                 call_instr_out     <= call_instr_in;
-                store_flags_out    <= store_flags_in;
+                is_interrupt_out    <= is_interrupt_in;
                 preserve_flags_out <= preserve_flags_in;
                 out_en_out         <= out_en_in;
                 swap_first_out     <= swap_first_in;
-                select_in_out      <= select_in_in;
+                use_src1_out      <= use_src1_in;
                 valid_out          <= valid_in;
             end if;
         end if;

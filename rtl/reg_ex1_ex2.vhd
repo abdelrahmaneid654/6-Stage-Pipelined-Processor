@@ -1,7 +1,7 @@
 --------------------------------------------------------------------------------
 -- File        : reg_ex1_ex2.vhd
--- Description : EX1/EX2 Pipeline Register — Total = 104 bits
---               Data (82 bits) + Control (22 bits).
+-- Description : EX1/EX2 Pipeline Register â€” Total = 122 bits
+--               Data (99 bits) + Control (22 bits).
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -13,12 +13,11 @@ entity reg_ex1_ex2 is
         rst_n              : in  std_logic;
         en                 : in  std_logic;
         flush              : in  std_logic;
-        -- Data Inputs (82 bits)
+        -- Data Inputs (99 bits)
         alu1_val_in        : in  std_logic_vector(31 downto 0);
         read_data2_in      : in  std_logic_vector(31 downto 0);
-        pc_val_in          : in  std_logic_vector(11 downto 0);
+        pc_val_in          : in  std_logic_vector(31 downto 0);
         write_addr_in      : in  std_logic_vector(2 downto 0);
-        rsrc2_addr_in      : in  std_logic_vector(2 downto 0);
         -- Control Inputs (22 bits)
         reg_write_in       : in  std_logic;
         mem_to_reg_in      : in  std_logic;
@@ -33,17 +32,16 @@ entity reg_ex1_ex2 is
         jn_in              : in  std_logic;
         jc_in              : in  std_logic;
         call_instr_in      : in  std_logic;
-        store_flags_in     : in  std_logic;
+        is_interrupt_in     : in  std_logic;
         preserve_flags_in  : in  std_logic;
         out_en_in          : in  std_logic;
         swap_first_in      : in  std_logic;
         valid_in           : in  std_logic;
-        -- Data Outputs (82 bits)
+        -- Data Outputs (99 bits)
         alu1_val_out       : out std_logic_vector(31 downto 0);
         read_data2_out     : out std_logic_vector(31 downto 0);
-        pc_val_out         : out std_logic_vector(11 downto 0);
+        pc_val_out         : out std_logic_vector(31 downto 0);
         write_addr_out     : out std_logic_vector(2 downto 0);
-        rsrc2_addr_out     : out std_logic_vector(2 downto 0);
         -- Control Outputs (22 bits)
         reg_write_out      : out std_logic;
         mem_to_reg_out     : out std_logic;
@@ -58,7 +56,7 @@ entity reg_ex1_ex2 is
         jn_out             : out std_logic;
         jc_out             : out std_logic;
         call_instr_out     : out std_logic;
-        store_flags_out    : out std_logic;
+        is_interrupt_out    : out std_logic;
         preserve_flags_out : out std_logic;
         out_en_out         : out std_logic;
         swap_first_out     : out std_logic;
@@ -75,7 +73,6 @@ begin
             read_data2_out     <= (others => '0');
             pc_val_out         <= (others => '0');
             write_addr_out     <= (others => '0');
-            rsrc2_addr_out     <= (others => '0');
             reg_write_out      <= '0';
             mem_to_reg_out     <= '0';
             mem_read_out       <= '0';
@@ -89,7 +86,7 @@ begin
             jn_out             <= '0';
             jc_out             <= '0';
             call_instr_out     <= '0';
-            store_flags_out    <= '0';
+            is_interrupt_out    <= '0';
             preserve_flags_out <= '0';
             out_en_out         <= '0';
             swap_first_out     <= '0';
@@ -109,7 +106,7 @@ begin
                 jn_out             <= '0';
                 jc_out             <= '0';
                 call_instr_out     <= '0';
-                store_flags_out    <= '0';
+                is_interrupt_out    <= '0';
                 preserve_flags_out <= '0';
                 out_en_out         <= '0';
                 swap_first_out     <= '0';
@@ -119,7 +116,6 @@ begin
                 read_data2_out     <= read_data2_in;
                 pc_val_out         <= pc_val_in;
                 write_addr_out     <= write_addr_in;
-                rsrc2_addr_out     <= rsrc2_addr_in;
                 reg_write_out      <= reg_write_in;
                 mem_to_reg_out     <= mem_to_reg_in;
                 mem_read_out       <= mem_read_in;
@@ -133,7 +129,7 @@ begin
                 jn_out             <= jn_in;
                 jc_out             <= jc_in;
                 call_instr_out     <= call_instr_in;
-                store_flags_out    <= store_flags_in;
+                is_interrupt_out    <= is_interrupt_in;
                 preserve_flags_out <= preserve_flags_in;
                 out_en_out         <= out_en_in;
                 swap_first_out     <= swap_first_in;

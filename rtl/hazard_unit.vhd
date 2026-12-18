@@ -1,121 +1,59 @@
---------------------------------------------------------------------------------
--- File        : hazard_unit.vhd
--- Owner       : [P4] Member 4
--- Description : Hazard Detection Unit (Load-Use, Structural, Control Flush, Hold_En).
---------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.pkg_cpu.all;
 
 entity hazard_unit is
     port (
-        clk               : in  std_logic;
-        rst_n             : in  std_logic;
-        mem_busy          : in  std_logic;
-        fetch_imm         : in  std_logic;
-        is_hlt            : in  std_logic;
-        is_interrupt_SW      : in  std_logic;
-        is_interrupt_HW      : in  std_logic;
-        pc_src_interrupt      : in  std_logic;
-        RTI      : in  std_logic;
-        branch_taken      : in  std_logic;
-        id_rsrc1          : in  std_logic_vector(2 downto 0);
-        id_rsrc2          : in  std_logic_vector(2 downto 0);
-        ex1_mem_read      : in  std_logic;
-        ex1_rdst          : in  std_logic_vector(2 downto 0);
-        ex2_mem_read      : in  std_logic;
-        ex2_rdst          : in  std_logic_vector(2 downto 0);
-        pc_write          : out std_logic;
-        pc_src            : out std_logic_vector(1 downto 0);
-        hold_en           : out std_logic;
-        direct_instr      : out std_logic;
-        id_ex1_valid_out  : out std_logic;
-        ex1_ex2_valid_out : out std_logic
+        mem_busy, fetch_imm, id_valid, ex1_valid, ex2_valid, mem_valid, wb_valid : in std_logic;
+        hold_valid, id_use_rsrc1, id_use_rsrc2 : in std_logic;
+        id_rsrc1, id_rsrc2, ex1_rdst, ex2_rdst : in std_logic_vector(2 downto 0);
+        ex1_load, ex2_load, swap_first, branch_taken : in std_logic;
+        return_ex2, return_mem, return_wb : in std_logic;
+        stop_fetch, intr_pc_write, software_flush : in std_logic;
+        booting, reset_pc_write, halt_ex2, halted : in std_logic;
+        pc_write : out std_logic;
+        pc_src : out std_logic_vector(1 downto 0);
+        hold_en, hold_flush, direct_instr, flush_decode : out std_logic;
+        fetch_instr, fetch_immediate, id_ex1_valid_out, ex1_ex2_valid_out : out std_logic;
+        pipeline_empty : out std_logic
     );
-end entity hazard_unit;
-
+end entity;
 
 architecture rtl of hazard_unit is
-    signal load_use_hazard : std_logic;
-    signal stall           : std_logic;
-    signal need_hold       : std_logic;
-    signal is_holding      : std_logic; -- prev state of hold 
-    signal halted          : std_logic;
-    signal flush_next      : std_logic; -- for flush third instruction while branch taken
+    signal load_use : std_logic;
+    signal younger_kill : std_logic;
 begin
+    load_use <= '1' when id_valid = '1' and (
+        (ex1_valid = '1' and ex1_load = '1' and
+            ((id_use_rsrc1 = '1' and ex1_rdst = id_rsrc1) or
+             (id_use_rsrc2 = '1' and ex1_rdst = id_rsrc2))) or
+        (ex2_valid = '1' and ex2_load = '1' and
+            ((id_use_rsrc1 = '1' and ex2_rdst = id_rsrc1) or
+             (id_use_rsrc2 = '1' and ex2_rdst = id_rsrc2)))) else '0';
 
-    process(clk, rst_n) begin
-        if (rst_n = '0') then
-            halted <= '0';
-        elsif rising_edge(clk) then
-            if (branch_taken = '1') then
-                halted <= '0';
-            elsif (is_hlt = '1' and flush_next='0') then
-                halted <= '1';
-            end if;
-        end if;
-    end process;
+    younger_kill <= branch_taken or return_ex2 or return_mem or return_wb or
+                    software_flush or halt_ex2;
+    flush_decode <= younger_kill;
+    id_ex1_valid_out <= id_valid and not (load_use or younger_kill or halted or booting or
+                                        (fetch_imm and mem_busy));
+    ex1_ex2_valid_out <= ex1_valid and not younger_kill;
 
+    fetch_immediate <= id_ex1_valid_out and fetch_imm;
 
-    load_use_hazard <= '1' when (
-        (ex1_mem_read = '1' and (ex1_rdst = id_rsrc1 or ex1_rdst = id_rsrc2) and (not fetch_imm)) or
-        (ex2_mem_read = '1' and (ex2_rdst = id_rsrc1 or ex2_rdst = id_rsrc2) and (not fetch_imm))
-    ) else '0';
+    fetch_instr <= not (booting or halted or younger_kill or stop_fetch or mem_busy or
+                        load_use or swap_first or fetch_imm);
 
-    stall     <= mem_busy or load_use_hazard or (is_interrupt_SW and branch_taken='0') or (is_interrupt_HW); -- to resolve structual hazard (mem_busy) and load_sue_hazard and interrupt
-    need_hold <= (stall or is_swap_first ) and not (flush_next);--to prevent holding third instruction after branch taken
+    pc_write <= reset_pc_write or intr_pc_write or return_wb or branch_taken or
+                fetch_instr or fetch_immediate;
 
-    process(clk, rst_n) begin
-        if (rst_n = '0') then
-            is_holding <= '0';
-        elsif rising_edge(clk) then
-            if (branch_taken = '1') then
-                is_holding <= '0'; -- Clear hold on jump/branch flush
-            else
-                is_holding <= need_hold;
-            end if;
-        end if;
-    end process;
+    pc_src <= "10" when reset_pc_write = '1' or intr_pc_write = '1' or return_wb = '1' else
+              "01" when branch_taken = '1' else "00";
 
-    -- 1bit FF to remember flushing the 3rd instruction on the next cycle
-    process(clk, rst_n) begin
-        if (rst_n = '0') then
-            flush_next <= '0';
-        elsif rising_edge(clk) then
-            flush_next <= branch_taken;
-        end if;
-    end process;
+    hold_en <= id_valid and not (hold_valid or younger_kill) and
+               (not id_ex1_valid_out or swap_first);
+
+    hold_flush <= younger_kill or (hold_valid and id_ex1_valid_out and not swap_first);
+
+    direct_instr <= not hold_valid;
     
-    -- 4. Control outputs
-    process(all) begin
-        --default
-        pc_write          <= not need_hold; -- stop pc while stall and swap_frist
-        hold_en           <= need_hold and (not is_holding); -- to allow storing instruction for only one cycle
-        direct_instr      <= not is_holding;
-        pc_src            <= "00"; -- PC + 1
-        id_ex1_valid_out  <= not (stall or flush_next or fetch_imm) ; -- '0' on mem_busy/load_use, and branch_taken
-        ex1_ex2_valid_out <= '1';
-
-        if (branch_taken = '1') then
-            pc_write          <= '1';
-            hold_en           <= '0';
-            pc_src            <= "01"; -- Branch/Jump target
-            id_ex1_valid_out  <= '0'; -- flush second instruction after branch
-            ex1_ex2_valid_out <= '0'; -- flush first instruction after branch
-        
-        elsif(flush_next='1') then 
-            pc_write         <= '1';
-            hold_en          <= '0';
-            id_ex1_valid_out <= '0';
-
-        elsif (halted = '1' or is_hlt = '1') then
-            pc_write         <= '0';
-            hold_en          <= '0';
-            id_ex1_valid_out <= '0';
-        elsif (pc_src_interrupt='1') then
-            pc_src<= "10"; 
-            
-        end if;
-    end process;
-end architecture rtl;
+    pipeline_empty <= not (id_valid or ex1_valid or ex2_valid or mem_valid or wb_valid);
+end architecture;

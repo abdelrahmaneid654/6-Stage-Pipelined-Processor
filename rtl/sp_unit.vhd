@@ -25,12 +25,12 @@ begin
   sp_plus1 <= std_logic_vector(sp_reg + 1);
   process (clk, rst_n)begin
     if (rst_n = '0') then
-      sp_reg <= x"00000FFF";
+      sp_reg <= unsigned(x"00000" & SP_INIT_VAL);
     elsif (rising_edge(clk)) then
 
-      if (sp_en = '1' and sp_op = '1') then
+      if (sp_en = '1' and sp_op = INC_SP) then
         sp_reg <= sp_reg + 1;
-      elsif (sp_en = '1' and sp_op = '0') then
+      elsif (sp_en = '1' and sp_op = DEC_SP) then
         sp_reg <= sp_reg - 1;
       end if;
 

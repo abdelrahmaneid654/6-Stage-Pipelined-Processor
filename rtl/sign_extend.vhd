@@ -17,6 +17,5 @@ end entity sign_extend;
 
 architecture rtl of sign_extend is
 begin
-  -- TODO [P2]: Implement 16-bit to 32-bit sign extension
-  imm_out <= (31 downto 16 => imm_in(15)) & imm_in;
+  imm_out <= std_logic_vector(resize(signed(imm_in), 32));
 end architecture rtl;

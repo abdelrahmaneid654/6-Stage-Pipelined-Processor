@@ -1,79 +1,51 @@
---------------------------------------------------------------------------------
--- File        : forwarding_unit.vhd
--- Description : Forwarding Unit (ForwardA, ForwardB, ForwardC + Swap_First lock).
---------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.pkg_cpu.all;
 
 entity forwarding_unit is
     port (
-        id_ex1_rsrc1          : in  std_logic_vector(2 downto 0);
-        id_ex1_rsrc2          : in  std_logic_vector(2 downto 0);
-        id_ex1_alu_src        : in  std_logic;
-        id_ex1_is_swap_second : in  std_logic;
-
- +        ex1_ex2_regwr         : in  std_logic;
-        ex1_ex2_mem_read      : in  std_logic;
-        ex1_ex2_rdst          : in  std_logic_vector(2 downto 0);
-        ex1_ex2_rsrc2         : in  std_logic_vector(2 downto 0);
-        ex1_ex2_is_swap_first : in  std_logic;
-        ex2_mem_valid         : in  std_logic;
-        ex2_mem_regwr         : in  std_logic;
-        ex2_mem_mem_read      : in  std_logic;
-        ex2_mem_rdst          : in  std_logic_vector(2 downto 0);
-        -- ex2_mem_is_swap_first : in  std_logic;
-        mem_wb_valid          : in  std_logic;
-        mem_wb_regwr          : in  std_logic;
-        mem_wb_rdst           : in  std_logic_vector(2 downto 0);
-        -- mem_wb_is_swap_first  : in  std_logic;
-        fwd_a_sel             : out std_logic_vector(1 downto 0);
-        fwd_b_sel             : out std_logic_vector(1 downto 0);
-        fwd_c_sel             : out std_logic_vector(1 downto 0)
+        id_ex1_rsrc1, id_ex1_rsrc2 : in std_logic_vector(2 downto 0);
+        id_ex1_use_a, id_ex1_swap_first : in std_logic;
+        ex1_ex2_valid, ex1_ex2_regwr, ex1_ex2_mem_read, ex1_ex2_swap_first : in std_logic;
+        ex1_ex2_rdst : in std_logic_vector(2 downto 0);
+        ex2_mem_valid, ex2_mem_regwr, ex2_mem_mem_read : in std_logic;
+        ex2_mem_rdst : in std_logic_vector(2 downto 0);
+        mem_wb_valid, mem_wb_regwr : in std_logic;
+        mem_wb_rdst : in std_logic_vector(2 downto 0);
+        fwd_a_sel, fwd_b_sel : out std_logic_vector(1 downto 0)
     );
-end entity forwarding_unit;
+end entity;
+
 architecture rtl of forwarding_unit is
-    signal is_swap1 : std_logic;
+    signal ex2_write, mem_write, wb_write : std_logic;
+    signal a_sel : std_logic_vector(1 downto 0);
+
+    function select_source(
+        source, ex2_dst, mem_dst, wb_dst : std_logic_vector(2 downto 0);
+        ex2_en, mem_en, wb_en, ex2_load, mem_load : std_logic
+    ) return std_logic_vector is
+    begin
+        if ex2_en = '1' and source = ex2_dst then
+            if ex2_load = '0' then
+                return "10";
+            end if;
+        elsif mem_en = '1' and source = mem_dst then
+            if mem_load = '0' then
+                return "11";
+            end if;
+        elsif wb_en = '1' and source = wb_dst then
+            return "01";
+        end if;
+        return "00";
+    end function;
 begin
-    is_swap<=id_ex1_is_swap_second and ex1_ex2_is_swap_first ; -- to prevent self foward while swapping
-
-
-    --fwd_a_sel
-    process(all)begin
-        if((ex1_ex2_rdst=id_ex1_rsrc1)and ex1_ex2_regwr ='1' and ex1_ex2_valid='1'and is_swap='0' and ex1_ex2_mem_read='0')then
-            fwd_a_sel<="10"; -- EX2_Alu1
-        elsif((ex2_mem_rdst=id_ex1_rsrc1)and ex2_mem_regwr ='1' and ex2_mem_valid='1'and ex2_mem_mem_read='0')then
-            fwd_a_sel<="11"; --MEM_Alu1
-        elsif((mem_wb_rdst=id_ex1_rsrc1)and mem_wb_regwr ='1' and mem_wb_valid='1')then
-            fwd_a_sel<="01"; --WB_Result
-        else
-            fwd_a_sel<="00"; --Read_data1
-        end if;
-    end process;
-
-
-    --fwd_b_sel
-    process(all)begin
-        if((ex1_ex2_rdst=id_ex1_rsrc2)and ex1_ex2_regwr ='1' and ex1_ex2_valid='1'and is_swap='0' and ex1_ex2_mem_read='0' and id_ex1_alu_src='0')then
-            fwd_b_sel<="10"; -- EX2_Alu1
-        elsif((ex2_mem_rdst=id_ex1_rsrc2)and ex2_mem_regwr ='1' and ex2_mem_valid='1'and ex2_mem_mem_read='0' and id_ex1_alu_src='0')then
-            fwd_b_sel<="11"; --MEM_Alu1
-        elsif((mem_wb_rdst=id_ex1_rsrc2)and mem_wb_regwr ='1' and mem_wb_valid='1' and id_ex1_alu_src='0')then
-            fwd_b_sel<="01"; --WB_Result
-        else
-            fwd_b_sel<="00"; --Read_data1
-        end if;
-    end process;
-
-    --fwd_c_sel
-    process(all)begin
-        if((ex2_mem_rdst=ex1_ex2_rsrc2)and ex2_mem_regwr ='1' and ex2_mem_valid='1' and ex2_mem_mem_read='0')then
-            fwd_c_sel<="10"; -- MEM_Alu1
-        elsif((mem_wb_rdst=ex1_ex2_rsrc2)and mem_wb_regwr ='1' and mem_wb_valid='1')then
-            fwd_c_sel<="01"; --WB_Result
-        else
-            fwd_c_sel<="00"; --Read_data2
-        end if;
-    end process;
-end architecture rtl;
+    -- When the second SWAP operation is in EX1, ignore the first write in EX2.
+    ex2_write <= ex1_ex2_valid and ex1_ex2_regwr and
+                 not (ex1_ex2_swap_first and not id_ex1_swap_first);
+    mem_write <= ex2_mem_valid and ex2_mem_regwr;
+    wb_write <= mem_wb_valid and mem_wb_regwr;
+    a_sel <= select_source(id_ex1_rsrc1, ex1_ex2_rdst, ex2_mem_rdst, mem_wb_rdst,
+                           ex2_write, mem_write, wb_write, ex1_ex2_mem_read, ex2_mem_mem_read);
+    fwd_a_sel <= a_sel when id_ex1_use_a = '1' else "00";
+    fwd_b_sel <= select_source(id_ex1_rsrc2, ex1_ex2_rdst, ex2_mem_rdst, mem_wb_rdst,
+                               ex2_write, mem_write, wb_write, ex1_ex2_mem_read, ex2_mem_mem_read);
+end architecture;

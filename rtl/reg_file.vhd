@@ -7,6 +7,7 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.pkg_cpu.all;
+use work.pkg_cpu_storage.regs_array;
 
 entity reg_file is
   port (
@@ -24,16 +25,14 @@ end entity reg_file;
 
 architecture rtl of reg_file is
 
-  type regs_array is array(0 to 7) of std_logic_vector(31 downto 0);
   signal regs : regs_array;
 
 begin
-  -- TODO [P2]: Implement 8x32 register array + internal WB -> ID bypass
 
   process (clk, rst_n)
   begin
     if (rst_n = '0') then
-      regs <= (others => "0");
+      regs <= (others => (others => '0'));
     elsif (rising_edge(clk)) then
       if (reg_write = '1') then
         regs(to_integer(unsigned(write_addr))) <= write_data;
@@ -42,9 +41,11 @@ begin
   end process;
   read_data1 <= write_data when (reg_write = '1' and read_addr1 = write_addr)
     else
-    regs(to_integer(unsigned(read_addr1)));
+    regs(to_integer(unsigned(read_addr1))) when not is_x(read_addr1) else
+    (others => '0');
 
   read_data2 <= write_data when (reg_write = '1' and read_addr2 = write_addr)
     else
-    regs(to_integer(unsigned(read_addr2)));
+    regs(to_integer(unsigned(read_addr2))) when not is_x(read_addr2) else
+    (others => '0');
 end architecture rtl;

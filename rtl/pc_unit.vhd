@@ -1,7 +1,7 @@
 --------------------------------------------------------------------------------
 -- File        : pc_unit.vhd
 -- Owner       : [P1] Member 1
--- Description : 12-bit Program Counter, PC+1 adder, PC_Src MUX, and Saved_PC register.
+-- Description : 32-bit Program Counter, PC+1 adder, PC_Src MUX,.
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -14,20 +14,19 @@ entity pc_unit is
     rst_n        : in std_logic;
     pc_write     : in std_logic;
     pc_src       : in std_logic_vector(1 downto 0);
-    imm_target   : in std_logic_vector(11 downto 0);
-    mem_target   : in std_logic_vector(11 downto 0); -- Mem_result
-    pc_out       : out std_logic_vector(11 downto 0);
-    pc_plus1_out : out std_logic_vector(11 downto 0)
+    imm_target   : in std_logic_vector(31 downto 0);
+    mem_target   : in std_logic_vector(31 downto 0); -- Mem_result
+    pc_out       : out std_logic_vector(31 downto 0);
+    pc_plus1_out : out std_logic_vector(31 downto 0)
   );
 end entity pc_unit;
 
 architecture rtl of pc_unit is
-  signal pc_signal       : std_logic_vector(11 downto 0);
-  signal pc_plus1_signal : std_logic_vector(11 downto 0);
-  signal next_pc         : std_logic_vector(11 downto 0);
+  signal pc_signal       : std_logic_vector(31 downto 0);
+  signal pc_plus1_signal : std_logic_vector(31 downto 0);
+  signal next_pc         : std_logic_vector(31 downto 0);
 
 begin
-  -- TODO [P1]: Implement PC register, PC+1, Saved_PC, and PC_Src MUX
 
   pc_plus1_signal <= std_logic_vector(unsigned(pc_signal) + 1);
 
@@ -42,7 +41,6 @@ begin
   begin
     if (rst_n = '0') then
       pc_signal       <= (others => '0');
-      pc_plus1_signal <= (others => '0');
 
     elsif (rising_edge(clk)) then
       if (pc_write = '1') then

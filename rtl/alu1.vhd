@@ -20,15 +20,16 @@ architecture rtl of alu1 is
     signal res  : std_logic_vector(31 downto 0);
 
     signal shift_amount : integer range 0 to 32;
-    signal shift_carry : std_logic;
+    signal left_carry : std_logic;
 
 begin
 
-    shift_amount <= 32 when unsigned(op_b) >= 32
+    shift_amount <= 0 when alu_op /= ALU_SHL and alu_op /= ALU_SHR else
+                    32 when unsigned(op_b) >= 32
                     else to_integer(unsigned(op_b(4 downto 0)));
 
-    shift_carry <= '0' when unsigned(op_b) > 32 else
-                   carry_in when shift_amount = 0 else
+    left_carry <= carry_in when shift_amount = 0 else
+                   '0' when unsigned(op_b) > 32 else
                    op_a(32 - shift_amount);
 
     with alu_op select
@@ -54,7 +55,7 @@ begin
             unsigned(carry_in & (op_a and op_b))
                 when ALU_AND,
 
-            shift_carry & shift_left(unsigned(op_a), shift_amount)
+            left_carry & shift_left(unsigned(op_a), shift_amount)
                 when ALU_SHL,
 
             carry_in & shift_right(unsigned(op_a), shift_amount)
@@ -63,7 +64,7 @@ begin
             unsigned'('1' & x"00000000")
                 when ALU_SETC,
 
-            unsigned(carry_in & x"00000000")
+            unsigned'(carry_in & x"00000000")
                 when others;
 
     res <= std_logic_vector(temp(31 downto 0));

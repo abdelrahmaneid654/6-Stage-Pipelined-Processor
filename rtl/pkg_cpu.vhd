@@ -96,3 +96,14 @@ package pkg_cpu is
     constant DEC_SP         : std_logic := '1';
 
 end package pkg_cpu;
+
+library ieee;
+use ieee.std_logic_1164.all;
+use work.pkg_cpu.RAM_DEPTH;
+
+package pkg_cpu_storage is
+    -- Storage types are shared with the simulation assertions.
+    type regs_array is array (0 to 7) of std_logic_vector(31 downto 0);
+    type ram_words is array (0 to RAM_DEPTH - 1) of std_logic_vector(31 downto 0);
+
+end package pkg_cpu_storage;

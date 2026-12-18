@@ -1,8 +1,8 @@
 # ==============================================================================
-# QuestaSim Compilation Script — Team 11
+# QuestaSim Compilation Script â€” Team 11
 # Usage: In QuestaSim Transcript, cd to sim/ and run: do run.do
 # ==============================================================================
-vlib work
+if {![file exists work/_info]} {vlib work}
 vmap work work
 
 # 1. Shared Package
@@ -37,5 +37,6 @@ vcom -2008 ../rtl/stage_wb.vhd
 # 5. Cross-Stage Control, Top & Testbench
 vcom -2008 ../rtl/forwarding_unit.vhd
 vcom -2008 ../rtl/hazard_unit.vhd
+vcom -2008 ../rtl/interrupt_unit.vhd
 vcom -2008 ../rtl/processor_top.vhd
 vcom -2008 tb_processor.vhd

@@ -1,29 +1,35 @@
---------------------------------------------------------------------------------
--- File        : stage_if.vhd
--- Owner       : [P1] Member 1
--- Description : Stage 1 (Instruction Fetch) wrapping pc_unit.
---------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-use work.pkg_cpu.all;
 
 entity stage_if is
-  port (
-    clk          : in std_logic;
-    rst_n        : in std_logic;
-    pc_write     : in std_logic;
-    pc_src       : in std_logic_vector(1 downto 0);
-    imm_target   : in std_logic_vector(11 downto 0);
-    mem_target   : in std_logic_vector(11 downto 0);
-    if_flush     : in std_logic;
-    pc_out       : out std_logic_vector(11 downto 0);
-    pc_plus1_out : out std_logic_vector(11 downto 0);
-    if_valid_out : out std_logic
-  );
-end entity stage_if;
+    port (
+        clk, rst_n, pc_write, fetch_instr : in std_logic;
+        pc_src : in std_logic_vector(1 downto 0);
+        imm_target, mem_target : in std_logic_vector(31 downto 0);
+        pc_out, fetched_pc : out std_logic_vector(31 downto 0);
+        if_valid_out : out std_logic
+    );
+end entity;
 
 architecture rtl of stage_if is
 begin
-  -- TODO [P1]: Instantiate pc_unit and generate if_valid_out
-end architecture rtl;
+    pc : entity work.pc_unit
+        port map (
+            clk => clk, rst_n => rst_n, pc_write => pc_write, pc_src => pc_src,
+            imm_target => imm_target, mem_target => mem_target, pc_out => pc_out,
+            pc_plus1_out => open
+        );
+
+    process(clk, rst_n)
+    begin
+        if rst_n = '0' then
+            if_valid_out <= '0';
+            fetched_pc <= (others => '0');
+        elsif rising_edge(clk) then
+            if_valid_out <= fetch_instr;
+            if fetch_instr = '1' then
+                fetched_pc <= pc_out;
+            end if;
+        end if;
+    end process;
+end architecture;

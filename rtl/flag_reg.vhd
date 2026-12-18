@@ -13,14 +13,14 @@ entity flag_reg is
         clear_flags    : in  std_logic_vector(2 downto 0);
         store_flags    : in  std_logic;
         preserve_flags : in  std_logic;
-        ccr_out        : out std_logic_vector(2 downto 0)
+        ccr_out        : out std_logic_vector(3 downto 0)
     );
 end entity flag_reg;
 
 architecture rtl of flag_reg is
 
-    signal ccr : std_logic_vector(2 downto 0);
-    signal reserved_flags : std_logic_vector(2 downto 0);
+    signal ccr : std_logic_vector(3 downto 0);
+    signal reserved_flags : std_logic_vector(3 downto 0);
 
 begin
 
@@ -34,36 +34,21 @@ begin
 
         elsif rising_edge(clk) then
 
-            if valid_in = '1' then
-
-                if store_flags = '1' then
-                    reserved_flags <= ccr;
-                end if;
-
-                if preserve_flags = '1' then
-                    ccr <= reserved_flags;
-                else
-
-                    for i in 0 to 2 loop
-
-                        if clear_flags(i) = '1' then
-                            ccr(i) <= '0';
-
-                        elsif flag_en(i) = '1' then
-                            ccr(i) <= flags_in(i);
-
-                        end if;
-
-                    end loop;
-
-                end if;
-
+            if store_flags = '1' then
+                reserved_flags <= ccr;
             end if;
-
+            if preserve_flags = '1' then
+                ccr <= reserved_flags;
+            elsif valid_in = '1' then
+                for i in flag_en'range loop
+                    if clear_flags(i) = '1' then
+                        ccr(i) <= '0';
+                    elsif flag_en(i) = '1' then
+                        ccr(i) <= flags_in(i);
+                    end if;
+                end loop;
+            end if;
         end if;
-
     end process;
-
     ccr_out <= ccr;
-
 end architecture rtl;

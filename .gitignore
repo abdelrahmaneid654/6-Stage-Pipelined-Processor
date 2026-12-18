@@ -27,3 +27,7 @@ greybox_tmp/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Generated FPGA memory image and Python bytecode
+fpga/program.mif
+__pycache__/

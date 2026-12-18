@@ -1,8 +1,3 @@
---------------------------------------------------------------------------------
--- File        : alu2.vhd
--- Owner       : [P2] Member 2
--- Description : Secondary 32-bit Address Adder (EX2) computing Base + Offset.
---------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -20,8 +15,7 @@ architecture rtl of alu2 is
     signal sum: std_logic_vector(31 downto 0);
 begin
 
-    sum <= base_reg + offset_ext;
+    sum <= std_logic_vector(unsigned(base_reg) + unsigned(offset_ext));
     eff_addr <= sum(11 downto 0);
 
-    -- TODO [P2]: Implement Base + Offset addition for LDD/STD
 end architecture rtl;
