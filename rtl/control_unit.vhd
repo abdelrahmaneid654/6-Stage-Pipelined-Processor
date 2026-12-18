@@ -40,6 +40,8 @@ entity control_unit is
     is_interrupt   : out std_logic;
     is_interrupt_sw   : out std_logic;
     is_interrupt_hw   : out std_logic;
+    HW_INT_Push_PC    : out std_logic; -- modified by eid
+    INT_read_PC       : out std_logic; -- modified by eid
     --hw_PC_sel : out std_logic; -- asynchronus, 0 choose PC. default is 1
     --hw_last_instr : out std_logic;
     pc_src_int : out std_logic;
@@ -53,6 +55,7 @@ entity control_unit is
     is_swap_first     : out std_logic;
     is_swap_second    : out std_logic;
     is_hlt      : out std_logic;
+    rst_asserted :out std_logic;
     fetch_imm   : out std_logic
   );
 end entity control_unit;
@@ -63,7 +66,7 @@ architecture rtl of control_unit is
 type states is (
   normal, fetch_imm_cycle, sw_intr, HU_send_valid_0, 
   get_pc, write_pc, wait_1cycle_state, hw_intr_1, hw_intr_2, 
-  push_pc, swap, branch_wait_1cycle
+  push_pc, swap, branch_wait_1cycle , reset
 );
 signal state_reg, state_next: states;
 signal hw_pending: std_logic := '0';
@@ -73,9 +76,21 @@ begin
   process(clk, rst_n)
   begin
     if rst_n = '0' then
-      state_reg <= normal;
+      state_reg <= reset;
+      hw_pending <= '0'; -- modified by eid
+      stored_index_bit <= '0'; -- modified by eid
     elsif rising_edge(clk) then
       state_reg <= state_next;
+
+      if state_reg = wait_1cycle_state then -- modification 2
+        hw_pending <= '0'; -- modification 2
+      elsif hw_intr_in = '1' then -- modified by eid
+        hw_pending <= '1'; -- modified by eid
+      end if; -- modified by eid
+
+      if valid_in = '1' and state_reg = normal and hw_intr_in = '0' and branch_taken = '0' and opcode = OP_INT then -- modified by eid
+        stored_index_bit <= index_bit; -- modified by eid
+      end if; -- modified by eid
     end if;
   end process;
 
@@ -120,6 +135,8 @@ begin
         is_interrupt <= '0';
         is_interrupt_hw <= '0';
         is_interrupt_sw <= '0';
+        HW_INT_Push_PC <= '0'; -- modified by eid
+        INT_read_PC <= '0'; -- modified by eid
         --hw_last_instr <= '0';
         pc_src_int <= '0';
         ret_rti_out <= '0';
@@ -127,19 +144,20 @@ begin
         state_next <= state_reg;
 
 
-        if hw_intr_in = '1' then
-            hw_pending <= '1';
-        end if;
+        -- hw_pending moved to process(clk, rst_n) -- modified by eid
+        if(state_reg=reset)then
+            pc_src_int<='1';
+            state_next<=normal;
 
-
-        if valid_in = '1' then
+        elsif(rst_n='1')then
 
         case state_reg is
-
+            
             -- formulating instruction 2, to read from memory
             when sw_intr =>
                 is_interrupt_sw <= '1'; -- to tell hu to send valid 0
                 is_interrupt <= '1';
+                INT_read_PC <= '1'; -- modified by eid
                 
                 mem_read <= '1';
 
@@ -161,6 +179,15 @@ begin
 
             when HU_send_valid_0 =>
                     is_interrupt_sw <= '1'; -- to tell hu to send valid 0
+
+                    INT_read_PC     <= '1';
+                    mem_read        <= '1';
+                    if stored_index_bit = '0' then
+                        mem_addr_sel <= MADDR_VEC_2;
+                    else
+                        mem_addr_sel <= MADDR_VEC_3;
+                    end if;
+
 
                     if branch_taken = '1' then
                         state_next <= branch_wait_1cycle;
@@ -201,12 +228,13 @@ begin
                 pc_src_int <= '0';
                 is_interrupt_hw <= '0';  
                 is_interrupt_sw <= '0'; 
-                hw_pending <= '0';
+                -- hw_pending <= '0'; moved to process(clk, rst_n) -- modified by eid
                 state_next <= normal; 
 
             when hw_intr_1 =>
                 is_interrupt_hw <= '1';
                 is_interrupt <= '1';
+                HW_INT_Push_PC <= '1'; -- modified by eid
 
                 mem_write     <= '1';
 
@@ -224,6 +252,7 @@ begin
             when hw_intr_2 =>
                 is_interrupt_hw <= '1';
                 is_interrupt <= '1';
+                INT_read_PC <= '1'; -- modified by eid
 
                 mem_read     <= '1';
 
@@ -239,9 +268,14 @@ begin
             when swap =>
                     swap_active <= '0';
                     read2_src <= '1';
-                    is_swap_second <= '1';
+                    reg_write <= '1';
+                    is_swap_second <='1';
+
+                    alu_op <= ALU_PASS_A;
                     if branch_taken = '1' then
                         state_next <= branch_wait_1cycle;
+                    elsif valid_in = '0' then        -- modification 2
+                        state_next <= state_reg;     -- modification 2 (stay in swap during stall)
                     elsif hw_pending = '1' then
                         state_next <= hw_intr_1;
                     else
@@ -253,6 +287,8 @@ begin
                     fetch_imm <= '1';
                     if branch_taken = '1' then
                         state_next <= branch_wait_1cycle;
+                    elsif valid_in = '0' then        -- modification 2
+                        state_next <= state_reg;     -- modification 2 (stay in fetch_imm_cycle during mem_busy)
                     elsif hw_pending = '1' then
                         state_next <= hw_intr_1;
                     else
@@ -264,373 +300,384 @@ begin
 
             when normal =>
 
-            if hw_intr_in = '1' then
-                state_next <= hw_intr_1;
-            elsif branch_taken = '1' then
-                state_next <= branch_wait_1cycle;
+                if hw_intr_in = '1' then
+                    state_next <= hw_intr_1;
+                elsif branch_taken = '1' then
+                    state_next <= branch_wait_1cycle;
 
-            elsif branch_taken = '0' then
-                case opcode is
+                elsif branch_taken = '0' then
+                    case opcode is
 
-                    when OP_NOP =>
+                        when OP_NOP =>
 
-                        --valid_out <= '1';
+                            --valid_out <= '1';
 
 
-                    when OP_HLT =>
+                        when OP_HLT =>
 
-                        --valid_out <= '1';
-                        is_hlt <= '1';
+                            --valid_out <= '1';
+                            is_hlt <= '1';
 
-                    when OP_SETC =>
+                        when OP_SETC =>
 
-                        alu_op   <= ALU_SETC;
-                        flags_en <= '1';
+                            alu_op   <= ALU_SETC;
+                            flags_en <= '1';
 
-                        --valid_out <= '1';
+                            --valid_out <= '1';
 
-                    when OP_NOT =>
+                        when OP_NOT =>
 
-                        alu_op    <= ALU_NOT;
-                        reg_write <= '1';
-                        flags_en  <= '1';
-
-                    --valid_out <= '1';
-
-                    when OP_INC =>
-
-                        alu_op    <= ALU_INC;
-                        reg_write <= '1';
-                        flags_en  <= '1';
-
-                    --valid_out <= '1';
-
-                    when OP_OUT =>
-
-                        alu_op   <= ALU_PASS_A;
-                        out_en   <= '1';
-                        read2_src <= '1';
+                            alu_op    <= ALU_NOT;
+                            reg_write <= '1';
+                            flags_en  <= '1';
 
                         --valid_out <= '1';
 
-                    when OP_IN =>
+                        when OP_INC =>
 
-                        alu_op    <= ALU_PASS_A;
-                        select_in <= '1';
-                        reg_write <= '1';
-
-                        --valid_out <= '1';
-
-
-                    when OP_MOV =>
-
-                        alu_op    <= ALU_PASS_A;
-                        reg_write <= '1';
+                            alu_op    <= ALU_INC;
+                            reg_write <= '1';
+                            flags_en  <= '1';
 
                         --valid_out <= '1';
 
-                    when OP_SWAP =>
-                        swap_active <= '1';
-                        state_next <= swap;
-                        read2_src <= '1';
-                        is_swap_first <= '1';
+                        when OP_OUT =>
 
-                    when OP_ADD =>
+                            alu_op   <= ALU_PASS_B;
+                            out_en   <= '1';
+                            read2_src <= '1';
 
-                        alu_op    <= ALU_ADD;
-                        reg_write <= '1';
-                        flags_en  <= '1';
+                            --valid_out <= '1';
 
+                        when OP_IN =>
+
+                            alu_op    <= ALU_PASS_A;
+                            select_in <= '1';
+                            reg_write <= '1';
+
+                            --valid_out <= '1';
+
+
+                        when OP_MOV =>
+
+                            alu_op    <= ALU_PASS_A;
+                            reg_write <= '1';
+
+                            --valid_out <= '1';
+
+                        when OP_SWAP =>
+                            swap_active <= '1';
+                            reg_write <= '1';
+                            alu_op <= ALU_PASS_B;
+                            read2_src <= '1';
+                            is_swap_first <= '1';
+
+                            state_next <= swap;
+
+                        when OP_ADD =>
+
+                            alu_op    <= ALU_ADD;
+                            reg_write <= '1';
+                            flags_en  <= '1';
+
+                            --valid_out <= '1';
+
+
+                        when OP_SUB =>
+
+                            alu_op    <= ALU_SUB;
+                            reg_write <= '1';
+                            flags_en  <= '1';
+
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- AND
+                        ----------------------------------------
+
+                        when OP_AND =>
+
+                            alu_op    <= ALU_AND;
+                            reg_write <= '1';
+                            flags_en  <= '1';
+
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- IADD
+                        ----------------------------------------
+
+                        when OP_IADD =>
+
+                            alu_op    <= ALU_ADD;
+                            alu_src   <= '1';
+                            reg_write <= '1';
+                            flags_en  <= '1';
+
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- CMP
+                        ----------------------------------------
+
+                        when OP_CMP =>
+
+                            alu_op   <= ALU_SUB;
+                            flags_en <= '1';
+                            -- No register write for CMP
+
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- SHL
+                        ----------------------------------------
+
+                        when OP_SHL =>
+
+                            alu_op    <= ALU_SHL;
+                            alu_src   <= '1';
+                            reg_write <= '1';
+                            flags_en  <= '1';
+
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- SHR
+                        ----------------------------------------
+
+                        when OP_SHR =>
+
+                            alu_op    <= ALU_SHR;
+                            alu_src   <= '1';
+                            reg_write <= '1';
+                            flags_en  <= '1';
+
+                            state_next <= fetch_imm_cycle;
+
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- PUSH
+                        ----------------------------------------
+
+                        when OP_PUSH =>
+
+                            alu_op        <= ALU_PASS_B;
+                            read2_src     <= '1';
+
+                            mem_write     <= '1';
+                            mem_addr_sel  <= MADDR_SP;
+                            mem_wdata_sel <= "00";
+
+                            sp_en         <= '1';
+                            sp_op         <= DEC_SP; -- Decrement SP
+
+                            --valid_out <= '1';
+
+
+
+                        ----------------------------------------
+                        -- POP
+                        ----------------------------------------
+
+                        when OP_POP =>
+
+                            mem_read     <= '1';
+                            mem_addr_sel <= MADDR_SP_PLUS1;
+
+                            sp_en        <= '1';
+                            sp_op        <= INC_SP; -- Increment SP
+
+                            reg_write    <= '1';
+                            mem_to_reg   <= '1';
+
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- LDM
+                        ----------------------------------------
+
+                        when OP_LDM =>
+
+                            alu_op    <= ALU_PASS_B;
+                            alu_src   <= '1';
+                            reg_write <= '1';
+                            
+                            state_next <= fetch_imm_cycle;
+
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- LDD
+                        ----------------------------------------
+
+                        when OP_LDD =>
+
+                            mem_read     <= '1';
+                            mem_addr_sel <= MADDR_ALU2;
+
+                            reg_write    <= '1';
+                            mem_to_reg   <= '1';
+
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- STD
+                        ----------------------------------------
+
+                        when OP_STD =>
+
+                            alu_op       <= ALU_PASS_A;
+
+                            mem_write    <= '1';
+                            mem_addr_sel <= MADDR_ALU2;
+
+                            mem_wdata_sel <= "00";
+
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
+
+
+
+                        ----------------------------------------
+                        -- JZ
+                        ----------------------------------------
+
+                        when OP_JZ =>
+
+                            jz <= '1';
+
+                            state_next <= fetch_imm_cycle;
                         --valid_out <= '1';
 
+                        ----------------------------------------
+                        -- JN
+                        ----------------------------------------
 
-                    when OP_SUB =>
+                        when OP_JN =>
 
-                        alu_op    <= ALU_SUB;
-                        reg_write <= '1';
-                        flags_en  <= '1';
+                            jn <= '1';
 
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- AND
-                    ----------------------------------------
-
-                    when OP_AND =>
-
-                        alu_op    <= ALU_AND;
-                        reg_write <= '1';
-                        flags_en  <= '1';
-
-                        --valid_out <= '1';
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
 
 
-                    ----------------------------------------
-                    -- IADD
-                    ----------------------------------------
+                        ----------------------------------------
+                        -- JC
+                        ----------------------------------------
 
-                    when OP_IADD =>
+                        when OP_JC =>
 
-                        alu_op    <= ALU_ADD;
-                        alu_src   <= '1';
-                        reg_write <= '1';
-                        flags_en  <= '1';
+                            jc <= '1';
 
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
 
+                        ----------------------------------------
+                        -- JMP
+                        ----------------------------------------
 
-                    ----------------------------------------
-                    -- CMP
-                    ----------------------------------------
+                        when OP_JMP =>
 
-                    when OP_CMP =>
-
-                        alu_op   <= ALU_SUB;
-                        flags_en <= '1';
-                        -- No register write for CMP
-
-                        --valid_out <= '1';
+                            call_instr <= '1';
+                            
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
 
 
-                    ----------------------------------------
-                    -- SHL
-                    ----------------------------------------
+                        ----------------------------------------
+                        -- CALL
+                        ----------------------------------------
 
-                    when OP_SHL =>
+                        when OP_CALL =>
 
-                        alu_op    <= ALU_SHL;
-                        alu_src   <= '1';
-                        reg_write <= '1';
-                        flags_en  <= '1';
+                            call_instr    <= '1';
 
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
+                            mem_write     <= '1';
+                            mem_addr_sel  <= MADDR_SP;
+                            mem_wdata_sel <= "01";
+
+                            sp_en         <= '1';
+                            sp_op         <= DEC_SP; -- Decrement SP
+
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
+
+                        ----------------------------------------
+                        -- RET
+                        ----------------------------------------
+
+                        when OP_RET =>
+
+                            mem_read     <= '1';
+                            mem_addr_sel <= MADDR_SP_PLUS1;
+
+                            sp_en        <= '1';
+                            sp_op        <= INC_SP; -- Increment SP
+
+                            ret_rti_out <= '1';
+                            --valid_out <= '1';
 
 
-                    ----------------------------------------
-                    -- SHR
-                    ----------------------------------------
-
-                    when OP_SHR =>
-
-                        alu_op    <= ALU_SHR;
-                        alu_src   <= '1';
-                        reg_write <= '1';
-                        flags_en  <= '1';
-
-                        state_next <= fetch_imm_cycle;
-
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- PUSH
-                    ----------------------------------------
-
-                    when OP_PUSH =>
-
-                        alu_op        <= ALU_PASS_A;
-                        read2_src     <= '1';
+                        -- formulating first instruction, to write pc + 1
+                        when OP_INT =>
+                        -- stored_index_bit <= index_bit; moved to process(clk, rst_n) -- modified by eid
 
                         mem_write     <= '1';
-                        mem_addr_sel  <= MADDR_SP;
-                        mem_wdata_sel <= "00";
 
                         sp_en         <= '1';
-                        sp_op         <= DEC_SP; -- Decrement SP
+                        sp_op         <= DEC_SP;
 
-                        --valid_out <= '1';
+                        is_interrupt <= '1';
 
+                        store_flags <= '1';
+                        mem_wdata_sel <= "01"; -- choose pc + 1
 
+                        mem_addr_sel <= MADDR_SP;
+                        state_next <= sw_intr;
 
-                    ----------------------------------------
-                    -- POP
-                    ----------------------------------------
+                        when OP_RTI =>
 
-                    when OP_POP =>
-
-                        mem_read     <= '1';
+                        mem_read      <= '1';
                         mem_addr_sel <= MADDR_SP_PLUS1;
 
-                        sp_en        <= '1';
-                        sp_op        <= INC_SP; -- Increment SP
-
-                        reg_write    <= '1';
-                        mem_to_reg   <= '1';
-
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- LDM
-                    ----------------------------------------
-
-                    when OP_LDM =>
-
-                        alu_op    <= ALU_PASS_B;
-                        alu_src   <= '1';
-                        reg_write <= '1';
-                        
-                        state_next <= fetch_imm_cycle;
-
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- LDD
-                    ----------------------------------------
-
-                    when OP_LDD =>
-
-                        mem_read     <= '1';
-                        mem_addr_sel <= MADDR_ALU2;
-
-                        reg_write    <= '1';
-                        mem_to_reg   <= '1';
-
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- STD
-                    ----------------------------------------
-
-                    when OP_STD =>
-
-                        alu_op       <= ALU_PASS_A;
-
-                        mem_write    <= '1';
-                        mem_addr_sel <= MADDR_ALU2;
-
-                        mem_wdata_sel <= "00";
-
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
-
-
-
-                    ----------------------------------------
-                    -- JZ
-                    ----------------------------------------
-
-                    when OP_JZ =>
-
-                        jz <= '1';
-
-                        state_next <= fetch_imm_cycle;
-                    --valid_out <= '1';
-
-                    ----------------------------------------
-                    -- JN
-                    ----------------------------------------
-
-                    when OP_JN =>
-
-                        jn <= '1';
-
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- JC
-                    ----------------------------------------
-
-                    when OP_JC =>
-
-                        jc <= '1';
-
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
-
-                    ----------------------------------------
-                    -- JMP
-                    ----------------------------------------
-
-                    when OP_JMP =>
-
-                        call_instr <= '1';
-                        
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- CALL
-                    ----------------------------------------
-
-                    when OP_CALL =>
-
-                        call_instr    <= '1';
-                        fetch_imm <= '1';
-
-                        mem_write     <= '1';
-                        mem_addr_sel  <= MADDR_SP;
-                        mem_wdata_sel <= "01";
+                        restore_flags <= '1';
 
                         sp_en         <= '1';
-                        sp_op         <= DEC_SP; -- Decrement SP
-
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
-
-                    ----------------------------------------
-                    -- RET
-                    ----------------------------------------
-
-                    when OP_RET =>
-
-                        mem_read     <= '1';
-                        mem_addr_sel <= MADDR_SP_PLUS1;
-
-                        sp_en        <= '1';
-                        sp_op        <= INC_SP; -- Increment SP
-
+                        sp_op         <= INC_SP;
+                        
                         ret_rti_out <= '1';
-                        --valid_out <= '1';
+                        when others =>
 
+                            --valid_out <= '0'; 
 
-                    -- formulating first instruction, to write pc + 1
-                    when OP_INT =>
-                    stored_index_bit <= index_bit;
+                    end case;
 
-                    mem_write     <= '1';
+                    if valid_in = '0' then       -- modification 2
+                        state_next <= state_reg; -- modification 2
+                    end if;                      -- modification 2
+                end if;
 
-                    sp_en         <= '1';
-                    sp_op         <= DEC_SP;
+            when others =>
+                state_next<=state_reg;
+            end case;
+            -- end if; -- modification 2 (removed outer wrapper)
 
-                    is_interrupt <= '1';
-
-                    store_flags <= '1';
-                    mem_wdata_sel <= "01"; -- choose pc + 1
-
-                    mem_addr_sel <= MADDR_SP;
-                    state_next <= sw_intr;
-
-                    when OP_RTI =>
-
-                    mem_read      <= '1';
-                    mem_addr_sel <= MADDR_SP_PLUS1;
-
-                    restore_flags <= '1';
-
-                    sp_en         <= '1';
-                    sp_op         <= INC_SP;
-                    
-                    ret_rti_out <= '1';
-                    when others =>
-
-                        --valid_out <= '0';
-
-                end case;  
-            end if;
-                end case;
-            end if;
-
+        else
+            state_next<=reset;
+        end if;
     end process;
 
 end architecture rtl;
-

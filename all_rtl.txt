@@ -1,6 +1,4 @@
-﻿
-=== alu1.vhd ===
-
+﻿===== alu1.vhd =====
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -63,10 +61,10 @@ begin
             carry_in & shift_right(unsigned(op_a), shift_amount)
                 when ALU_SHR,
 
-            unsigned'('1' & x"00000000")
+            unsigned'('1' & x"00000000" )
                 when ALU_SETC,
 
-            unsigned(carry_in & x"00000000")
+            unsigned'(carry_in & x"00000000")
                 when others;
 
     res <= std_logic_vector(temp(31 downto 0));
@@ -82,8 +80,8 @@ begin
 
 end architecture rtl;
 
-=== alu2.vhd ===
 
+===== alu2.vhd =====
 --------------------------------------------------------------------------------
 -- File        : alu2.vhd
 -- Owner       : [P2] Member 2
@@ -112,8 +110,8 @@ begin
     -- TODO [P2]: Implement Base + Offset addition for LDD/STD
 end architecture rtl;
 
-=== control_unit.vhd ===
 
+===== control_unit.vhd =====
 --------------------------------------------------------------------------------
 -- File        : control_unit.vhd
 -- Description : Main Instruction Decoder + Multi-Cycle Control FSM.
@@ -156,6 +154,8 @@ entity control_unit is
     is_interrupt   : out std_logic;
     is_interrupt_sw   : out std_logic;
     is_interrupt_hw   : out std_logic;
+    HW_INT_Push_PC    : out std_logic; -- modified by eid
+    INT_read_PC       : out std_logic; -- modified by eid
     --hw_PC_sel : out std_logic; -- asynchronus, 0 choose PC. default is 1
     --hw_last_instr : out std_logic;
     pc_src_int : out std_logic;
@@ -167,7 +167,9 @@ entity control_unit is
     read2_src   : out std_logic;
     swap_active : out std_logic;
     is_swap_first     : out std_logic;
+    is_swap_second    : out std_logic;
     is_hlt      : out std_logic;
+    rst_asserted :out std_logic;
     fetch_imm   : out std_logic
   );
 end entity control_unit;
@@ -178,7 +180,7 @@ architecture rtl of control_unit is
 type states is (
   normal, fetch_imm_cycle, sw_intr, HU_send_valid_0, 
   get_pc, write_pc, wait_1cycle_state, hw_intr_1, hw_intr_2, 
-  push_pc, swap, branch_wait_1cycle
+  push_pc, swap, branch_wait_1cycle , reset
 );
 signal state_reg, state_next: states;
 signal hw_pending: std_logic := '0';
@@ -189,8 +191,20 @@ begin
   begin
     if rst_n = '0' then
       state_reg <= normal;
+      hw_pending <= '0'; -- modified by eid
+      stored_index_bit <= '0'; -- modified by eid
     elsif rising_edge(clk) then
       state_reg <= state_next;
+
+      if state_reg = wait_1cycle_state then -- modification 2
+        hw_pending <= '0'; -- modification 2
+      elsif hw_intr_in = '1' then -- modified by eid
+        hw_pending <= '1'; -- modified by eid
+      end if; -- modified by eid
+
+      if valid_in = '1' and state_reg = normal and hw_intr_in = '0' and branch_taken = '0' and opcode = OP_INT then -- modified by eid
+        stored_index_bit <= index_bit; -- modified by eid
+      end if; -- modified by eid
     end if;
   end process;
 
@@ -229,11 +243,14 @@ begin
         --valid_out     <= '0';
         swap_active   <= '0';
         is_swap_first <= '0';
+        is_swap_second <= '0';
         fetch_imm <= '0';
         is_hlt <= '0';
         is_interrupt <= '0';
         is_interrupt_hw <= '0';
         is_interrupt_sw <= '0';
+        HW_INT_Push_PC <= '0'; -- modified by eid
+        INT_read_PC <= '0'; -- modified by eid
         --hw_last_instr <= '0';
         pc_src_int <= '0';
         ret_rti_out <= '0';
@@ -241,19 +258,21 @@ begin
         state_next <= state_reg;
 
 
-        if hw_intr_in = '1' then
-            hw_pending <= '1';
-        end if;
+        -- hw_pending moved to process(clk, rst_n) -- modified by eid
+        if(state_reg=reset)then
+            pc_src_int<='1';
+            state_next<=normal;
 
-
-        if valid_in = '1' then
+        elsif(rst_n='1')then
 
         case state_reg is
+            
 
             -- formulating instruction 2, to read from memory
             when sw_intr =>
                 is_interrupt_sw <= '1'; -- to tell hu to send valid 0
                 is_interrupt <= '1';
+                INT_read_PC <= '1'; -- modified by eid
                 
                 mem_read <= '1';
 
@@ -262,6 +281,8 @@ begin
                         mem_addr_sel <= MADDR_VEC_2;
                     when '1' => 
                         mem_addr_sel <= MADDR_VEC_3;
+                    when others =>
+                        null;
                     end case;
 
 
@@ -273,6 +294,15 @@ begin
 
             when HU_send_valid_0 =>
                     is_interrupt_sw <= '1'; -- to tell hu to send valid 0
+
+                    INT_read_PC     <= '1';
+                    mem_read        <= '1';
+                    if stored_index_bit = '0' then
+                        mem_addr_sel <= MADDR_VEC_2;
+                    else
+                        mem_addr_sel <= MADDR_VEC_3;
+                    end if;
+
 
                     if branch_taken = '1' then
                         state_next <= branch_wait_1cycle;
@@ -313,12 +343,13 @@ begin
                 pc_src_int <= '0';
                 is_interrupt_hw <= '0';  
                 is_interrupt_sw <= '0'; 
-                hw_pending <= '0';
+                -- hw_pending <= '0'; moved to process(clk, rst_n) -- modified by eid
                 state_next <= normal; 
 
             when hw_intr_1 =>
                 is_interrupt_hw <= '1';
                 is_interrupt <= '1';
+                HW_INT_Push_PC <= '1'; -- modified by eid
 
                 mem_write     <= '1';
 
@@ -336,6 +367,7 @@ begin
             when hw_intr_2 =>
                 is_interrupt_hw <= '1';
                 is_interrupt <= '1';
+                INT_read_PC <= '1'; -- modified by eid
 
                 mem_read     <= '1';
 
@@ -351,8 +383,14 @@ begin
             when swap =>
                     swap_active <= '0';
                     read2_src <= '1';
+                    reg_write <= '1';
+                    is_swap_second <='1';
+
+                    alu_op <= ALU_PASS_A;
                     if branch_taken = '1' then
                         state_next <= branch_wait_1cycle;
+                    elsif valid_in = '0' then        -- modification 2
+                        state_next <= state_reg;     -- modification 2 (stay in swap during stall)
                     elsif hw_pending = '1' then
                         state_next <= hw_intr_1;
                     else
@@ -364,6 +402,8 @@ begin
                     fetch_imm <= '1';
                     if branch_taken = '1' then
                         state_next <= branch_wait_1cycle;
+                    elsif valid_in = '0' then        -- modification 2
+                        state_next <= state_reg;     -- modification 2 (stay in fetch_imm_cycle during mem_busy)
                     elsif hw_pending = '1' then
                         state_next <= hw_intr_1;
                     else
@@ -375,378 +415,389 @@ begin
 
             when normal =>
 
-            if hw_intr_in = '1' then
-                state_next <= hw_intr_1;
-            elsif branch_taken = '1' then
-                state_next <= branch_wait_1cycle;
+                if hw_intr_in = '1' then
+                    state_next <= hw_intr_1;
+                elsif branch_taken = '1' then
+                    state_next <= branch_wait_1cycle;
 
-            elsif branch_taken = '0' then
-                case opcode is
+                elsif branch_taken = '0' then
+                    case opcode is
 
-                    when OP_NOP =>
+                        when OP_NOP =>
 
-                        --valid_out <= '1';
+                            --valid_out <= '1';
 
 
-                    when OP_HLT =>
+                        when OP_HLT =>
 
-                        --valid_out <= '1';
-                        is_hlt <= '1';
+                            --valid_out <= '1';
+                            is_hlt <= '1';
 
-                    when OP_SETC =>
+                        when OP_SETC =>
 
-                        alu_op   <= ALU_SETC;
-                        flags_en <= '1';
+                            alu_op   <= ALU_SETC;
+                            flags_en <= '1';
 
-                        --valid_out <= '1';
+                            --valid_out <= '1';
 
-                    when OP_NOT =>
+                        when OP_NOT =>
 
-                        alu_op    <= ALU_NOT;
-                        reg_write <= '1';
-                        flags_en  <= '1';
-
-                    --valid_out <= '1';
-
-                    when OP_INC =>
-
-                        alu_op    <= ALU_INC;
-                        reg_write <= '1';
-                        flags_en  <= '1';
-
-                    --valid_out <= '1';
-
-                    when OP_OUT =>
-
-                        alu_op   <= ALU_PASS_A;
-                        out_en   <= '1';
-                        read2_src <= '1';
+                            alu_op    <= ALU_NOT;
+                            reg_write <= '1';
+                            flags_en  <= '1';
 
                         --valid_out <= '1';
 
-                    when OP_IN =>
+                        when OP_INC =>
 
-                        alu_op    <= ALU_PASS_A;
-                        select_in <= '1';
-                        reg_write <= '1';
-
-                        --valid_out <= '1';
-
-
-                    when OP_MOV =>
-
-                        alu_op    <= ALU_PASS_A;
-                        reg_write <= '1';
+                            alu_op    <= ALU_INC;
+                            reg_write <= '1';
+                            flags_en  <= '1';
 
                         --valid_out <= '1';
 
-                    when OP_SWAP =>
-                        swap_active <= '1';
-                        state_next <= swap;
-                        read2_src <= '1';
-                        is_swap_first <= '1';
+                        when OP_OUT =>
 
-                    when OP_ADD =>
+                            alu_op   <= ALU_PASS_B;
+                            out_en   <= '1';
+                            read2_src <= '1';
 
-                        alu_op    <= ALU_ADD;
-                        reg_write <= '1';
-                        flags_en  <= '1';
+                            --valid_out <= '1';
 
+                        when OP_IN =>
+
+                            alu_op    <= ALU_PASS_A;
+                            select_in <= '1';
+                            reg_write <= '1';
+
+                            --valid_out <= '1';
+
+
+                        when OP_MOV =>
+
+                            alu_op    <= ALU_PASS_A;
+                            reg_write <= '1';
+
+                            --valid_out <= '1';
+
+                        when OP_SWAP =>
+                            swap_active <= '1';
+                            reg_write <= '1';
+                            alu_op <= ALU_PASS_B;
+                            read2_src <= '1';
+                            is_swap_first <= '1';
+
+                            state_next <= swap;
+
+                        when OP_ADD =>
+
+                            alu_op    <= ALU_ADD;
+                            reg_write <= '1';
+                            flags_en  <= '1';
+
+                            --valid_out <= '1';
+
+
+                        when OP_SUB =>
+
+                            alu_op    <= ALU_SUB;
+                            reg_write <= '1';
+                            flags_en  <= '1';
+
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- AND
+                        ----------------------------------------
+
+                        when OP_AND =>
+
+                            alu_op    <= ALU_AND;
+                            reg_write <= '1';
+                            flags_en  <= '1';
+
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- IADD
+                        ----------------------------------------
+
+                        when OP_IADD =>
+
+                            alu_op    <= ALU_ADD;
+                            alu_src   <= '1';
+                            reg_write <= '1';
+                            flags_en  <= '1';
+
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- CMP
+                        ----------------------------------------
+
+                        when OP_CMP =>
+
+                            alu_op   <= ALU_SUB;
+                            flags_en <= '1';
+                            -- No register write for CMP
+
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- SHL
+                        ----------------------------------------
+
+                        when OP_SHL =>
+
+                            alu_op    <= ALU_SHL;
+                            alu_src   <= '1';
+                            reg_write <= '1';
+                            flags_en  <= '1';
+
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- SHR
+                        ----------------------------------------
+
+                        when OP_SHR =>
+
+                            alu_op    <= ALU_SHR;
+                            alu_src   <= '1';
+                            reg_write <= '1';
+                            flags_en  <= '1';
+
+                            state_next <= fetch_imm_cycle;
+
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- PUSH
+                        ----------------------------------------
+
+                        when OP_PUSH =>
+
+                            alu_op        <= ALU_PASS_B;
+                            read2_src     <= '1';
+
+                            mem_write     <= '1';
+                            mem_addr_sel  <= MADDR_SP;
+                            mem_wdata_sel <= "00";
+
+                            sp_en         <= '1';
+                            sp_op         <= DEC_SP; -- Decrement SP
+
+                            --valid_out <= '1';
+
+
+
+                        ----------------------------------------
+                        -- POP
+                        ----------------------------------------
+
+                        when OP_POP =>
+
+                            mem_read     <= '1';
+                            mem_addr_sel <= MADDR_SP_PLUS1;
+
+                            sp_en        <= '1';
+                            sp_op        <= INC_SP; -- Increment SP
+
+                            reg_write    <= '1';
+                            mem_to_reg   <= '1';
+
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- LDM
+                        ----------------------------------------
+
+                        when OP_LDM =>
+
+                            alu_op    <= ALU_PASS_B;
+                            alu_src   <= '1';
+                            reg_write <= '1';
+                            
+                            state_next <= fetch_imm_cycle;
+
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- LDD
+                        ----------------------------------------
+
+                        when OP_LDD =>
+
+                            mem_read     <= '1';
+                            mem_addr_sel <= MADDR_ALU2;
+
+                            reg_write    <= '1';
+                            mem_to_reg   <= '1';
+
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
+
+
+                        ----------------------------------------
+                        -- STD
+                        ----------------------------------------
+
+                        when OP_STD =>
+
+                            alu_op       <= ALU_PASS_A;
+
+                            mem_write    <= '1';
+                            mem_addr_sel <= MADDR_ALU2;
+
+                            mem_wdata_sel <= "00";
+
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
+
+
+
+                        ----------------------------------------
+                        -- JZ
+                        ----------------------------------------
+
+                        when OP_JZ =>
+
+                            jz <= '1';
+
+                            state_next <= fetch_imm_cycle;
                         --valid_out <= '1';
 
+                        ----------------------------------------
+                        -- JN
+                        ----------------------------------------
 
-                    when OP_SUB =>
+                        when OP_JN =>
 
-                        alu_op    <= ALU_SUB;
-                        reg_write <= '1';
-                        flags_en  <= '1';
+                            jn <= '1';
 
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- AND
-                    ----------------------------------------
-
-                    when OP_AND =>
-
-                        alu_op    <= ALU_AND;
-                        reg_write <= '1';
-                        flags_en  <= '1';
-
-                        --valid_out <= '1';
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
 
 
-                    ----------------------------------------
-                    -- IADD
-                    ----------------------------------------
+                        ----------------------------------------
+                        -- JC
+                        ----------------------------------------
 
-                    when OP_IADD =>
+                        when OP_JC =>
 
-                        alu_op    <= ALU_ADD;
-                        alu_src   <= '1';
-                        reg_write <= '1';
-                        flags_en  <= '1';
+                            jc <= '1';
 
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
 
+                        ----------------------------------------
+                        -- JMP
+                        ----------------------------------------
 
-                    ----------------------------------------
-                    -- CMP
-                    ----------------------------------------
+                        when OP_JMP =>
 
-                    when OP_CMP =>
-
-                        alu_op   <= ALU_SUB;
-                        flags_en <= '1';
-                        -- No register write for CMP
-
-                        --valid_out <= '1';
+                            call_instr <= '1';
+                            
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
 
 
-                    ----------------------------------------
-                    -- SHL
-                    ----------------------------------------
+                        ----------------------------------------
+                        -- CALL
+                        ----------------------------------------
 
-                    when OP_SHL =>
+                        when OP_CALL =>
 
-                        alu_op    <= ALU_SHL;
-                        alu_src   <= '1';
-                        reg_write <= '1';
-                        flags_en  <= '1';
+                            call_instr    <= '1';
 
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
+                            mem_write     <= '1';
+                            mem_addr_sel  <= MADDR_SP;
+                            mem_wdata_sel <= "01";
+
+                            sp_en         <= '1';
+                            sp_op         <= DEC_SP; -- Decrement SP
+
+                            state_next <= fetch_imm_cycle;
+                            --valid_out <= '1';
+
+                        ----------------------------------------
+                        -- RET
+                        ----------------------------------------
+
+                        when OP_RET =>
+
+                            mem_read     <= '1';
+                            mem_addr_sel <= MADDR_SP_PLUS1;
+
+                            sp_en        <= '1';
+                            sp_op        <= INC_SP; -- Increment SP
+
+                            ret_rti_out <= '1';
+                            --valid_out <= '1';
 
 
-                    ----------------------------------------
-                    -- SHR
-                    ----------------------------------------
-
-                    when OP_SHR =>
-
-                        alu_op    <= ALU_SHR;
-                        alu_src   <= '1';
-                        reg_write <= '1';
-                        flags_en  <= '1';
-
-                        state_next <= fetch_imm_cycle;
-
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- PUSH
-                    ----------------------------------------
-
-                    when OP_PUSH =>
-
-                        alu_op        <= ALU_PASS_A;
-                        read2_src     <= '1';
+                        -- formulating first instruction, to write pc + 1
+                        when OP_INT =>
+                        -- stored_index_bit <= index_bit; moved to process(clk, rst_n) -- modified by eid
 
                         mem_write     <= '1';
-                        mem_addr_sel  <= MADDR_SP;
-                        mem_wdata_sel <= "00";
 
                         sp_en         <= '1';
-                        sp_op         <= DEC_SP; -- Decrement SP
+                        sp_op         <= DEC_SP;
 
-                        --valid_out <= '1';
+                        is_interrupt <= '1';
 
+                        store_flags <= '1';
+                        mem_wdata_sel <= "01"; -- choose pc + 1
 
+                        mem_addr_sel <= MADDR_SP;
+                        state_next <= sw_intr;
 
-                    ----------------------------------------
-                    -- POP
-                    ----------------------------------------
+                        when OP_RTI =>
 
-                    when OP_POP =>
-
-                        mem_read     <= '1';
+                        mem_read      <= '1';
                         mem_addr_sel <= MADDR_SP_PLUS1;
 
-                        sp_en        <= '1';
-                        sp_op        <= INC_SP; -- Increment SP
-
-                        reg_write    <= '1';
-                        mem_to_reg   <= '1';
-
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- LDM
-                    ----------------------------------------
-
-                    when OP_LDM =>
-
-                        alu_op    <= ALU_PASS_B;
-                        alu_src   <= '1';
-                        reg_write <= '1';
-                        
-                        state_next <= fetch_imm_cycle;
-
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- LDD
-                    ----------------------------------------
-
-                    when OP_LDD =>
-
-                        mem_read     <= '1';
-                        mem_addr_sel <= MADDR_ALU2;
-
-                        reg_write    <= '1';
-                        mem_to_reg   <= '1';
-
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- STD
-                    ----------------------------------------
-
-                    when OP_STD =>
-
-                        alu_op       <= ALU_PASS_A;
-
-                        mem_write    <= '1';
-                        mem_addr_sel <= MADDR_ALU2;
-
-                        mem_wdata_sel <= "00";
-
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
-
-
-
-                    ----------------------------------------
-                    -- JZ
-                    ----------------------------------------
-
-                    when OP_JZ =>
-
-                        jz <= '1';
-
-                        state_next <= fetch_imm_cycle;
-                    --valid_out <= '1';
-
-                    ----------------------------------------
-                    -- JN
-                    ----------------------------------------
-
-                    when OP_JN =>
-
-                        jn <= '1';
-
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- JC
-                    ----------------------------------------
-
-                    when OP_JC =>
-
-                        jc <= '1';
-
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
-
-                    ----------------------------------------
-                    -- JMP
-                    ----------------------------------------
-
-                    when OP_JMP =>
-
-                        call_instr <= '1';
-                        
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
-
-
-                    ----------------------------------------
-                    -- CALL
-                    ----------------------------------------
-
-                    when OP_CALL =>
-
-                        call_instr    <= '1';
-                        fetch_imm <= '1';
-
-                        mem_write     <= '1';
-                        mem_addr_sel  <= MADDR_SP;
-                        mem_wdata_sel <= "01";
+                        restore_flags <= '1';
 
                         sp_en         <= '1';
-                        sp_op         <= DEC_SP; -- Decrement SP
-
-                        state_next <= fetch_imm_cycle;
-                        --valid_out <= '1';
-
-                    ----------------------------------------
-                    -- RET
-                    ----------------------------------------
-
-                    when OP_RET =>
-
-                        mem_read     <= '1';
-                        mem_addr_sel <= MADDR_SP_PLUS1;
-
-                        sp_en        <= '1';
-                        sp_op        <= INC_SP; -- Increment SP
-
+                        sp_op         <= INC_SP;
+                        
                         ret_rti_out <= '1';
-                        --valid_out <= '1';
+                        when others =>
 
+                            --valid_out <= '0'; 
 
-                    -- formulating first instruction, to write pc + 1
-                    when OP_INT =>
-                    stored_index_bit <= index_bit;
+                    end case;
 
-                    mem_write     <= '1';
+                    if valid_in = '0' then       -- modification 2
+                        state_next <= state_reg; -- modification 2
+                    end if;                      -- modification 2
+                end if;
 
-                    sp_en         <= '1';
-                    sp_op         <= DEC_SP;
+            when others =>
+                state_next<=state_reg;
+            end case;
+            -- end if; -- modification 2 (removed outer wrapper)
 
-                    is_interrupt <= '1';
-
-                    store_flags <= '1';
-                    mem_wdata_sel <= "01"; -- choose pc + 1
-
-                    mem_addr_sel <= MADDR_SP;
-                    state_next <= sw_intr;
-
-                    when OP_RTI =>
-
-                    mem_read      <= '1';
-                    mem_addr_sel <= MADDR_SP_PLUS1;
-
-                    restore_flags <= '1';
-
-                    sp_en         <= '1';
-                    sp_op         <= INC_SP;
-                    
-                    ret_rti_out <= '1';
-                    when others =>
-
-                        --valid_out <= '0';
-
-                end case;  
-            end if;
-                end case;
-            end if;
-
+        else
+            state_next<=reset;
+        end if;
     end process;
 
 end architecture rtl;
 
-=== flag_reg.vhd ===
-
+===== flag_reg.vhd =====
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -757,6 +808,7 @@ entity flag_reg is
         clk            : in  std_logic;
         rst_n          : in  std_logic;
         valid_in       : in  std_logic;
+        branch_taken       : in  std_logic;
         flags_in       : in  std_logic_vector(2 downto 0);
         flag_en        : in  std_logic;
         clear_flags    : in  std_logic_vector(2 downto 0);
@@ -783,7 +835,7 @@ begin
 
         elsif rising_edge(clk) then
 
-            if valid_in = '1' then
+            if (valid_in = '1' or branch_taken='1')then
 
                 if store_flags = '1' then
                     reserved_flags <= ccr;
@@ -817,8 +869,8 @@ begin
 
 end architecture rtl;
 
-=== forwarding_unit.vhd ===
 
+===== forwarding_unit.vhd =====
 --------------------------------------------------------------------------------
 -- File        : forwarding_unit.vhd
 -- Description : Forwarding Unit (ForwardA, ForwardB, ForwardC + Swap_First lock).
@@ -881,7 +933,7 @@ begin
             fwd_b_sel<="10"; -- EX2_Alu1
         elsif((ex2_mem_rdst=id_ex1_rsrc2)and ex2_mem_regwr ='1' and ex2_mem_valid='1'and ex2_mem_mem_read='0' and id_ex1_alu_src='0')then
             fwd_b_sel<="11"; --MEM_Alu1
-        elsif((mem_wb_rdst=id_ex1_rsrc2)and mem_wb_regwr ='1' and mem_wb_valid='1' and id_ex1_alu_src='0')then
+        elsif((mem_wb_rdst=id_ex1_rsrc2)and mem_wb_regwr ='1' and mem_wb_valid='1' )then
             fwd_b_sel<="01"; --WB_Result
         else
             fwd_b_sel<="00"; --Read_data1
@@ -900,8 +952,8 @@ begin
     end process;
 end architecture rtl;
 
-=== hazard_unit.vhd ===
 
+===== hazard_unit.vhd =====
 --------------------------------------------------------------------------------
 -- File        : hazard_unit.vhd
 -- Owner       : [P4] Member 4
@@ -935,8 +987,8 @@ entity hazard_unit is
         pc_write          : out std_logic;
         pc_src            : out std_logic_vector(1 downto 0);
         hold_en           : out std_logic;
+        valid_out         : out std_logic;
         direct_instr      : out std_logic;
-        cu_valid_in       : out std_logic;
         id_ex1_valid_out  : out std_logic;
         ex1_ex2_valid_out : out std_logic
     );
@@ -952,10 +1004,10 @@ architecture rtl of hazard_unit is
     signal flush_next       : std_logic; -- flush old word in decode after branch/PC-from-mem
     signal hw_stall         : std_logic; -- delays stall by 1 cycle for HW interrupt
     signal load_pc_from_mem : std_logic; -- PC load from RAM (INT / RET / RTI)
+    signal rst_asserted     : std_logic;
 begin
-    cu_valid_in      <= not (load_use_hazard or mem_busy);
     load_pc_from_mem <= pc_src_interrupt or wb_is_ret;
-
+    valid_out<=not(load_use_hazard or mem_busy);
     process(clk, rst_n) begin
         if (rst_n = '0') then
             halted <= '0';
@@ -1053,266 +1105,8 @@ begin
     end process;
 end architecture rtl;
 
-=== hazardadham.vhd ===
 
-library IEEE;
-use IEEE.STD_LOGIC_1164.ALL;
-
-entity hazard_unit is
-    port
-    (
-        -- Memory
-        mem_busy  : in std_logic;
-        fetch_imm : in std_logic;
-
-        -- Valid Bits
-        id_valid  : in std_logic;
-        ex1_valid : in std_logic;
-        ex2_valid : in std_logic;
-        mem_valid : in std_logic;
-        wb_valid  : in std_logic;
-
-        -- Hold Register
-        hold_valid : in std_logic;
-
-        -- Source Registers
-        id_rsrc1 : in std_logic_vector(2 downto 0);
-        id_rsrc2 : in std_logic_vector(2 downto 0);
-
-        id_use_rsrc1 : in std_logic;
-        id_use_rsrc2 : in std_logic;
-
-        -- EX1
-        ex1_mem_read : in std_logic;
-        ex1_rdst     : in std_logic_vector(2 downto 0);
-
-        -- EX2
-        ex2_mem_read : in std_logic;
-        ex2_rdst     : in std_logic_vector(2 downto 0);
-
-        -- SWAP
-        swap_first : in std_logic;
-
-        -- Branch
-        branch_taken : in std_logic;
-
-        -- RET and RTI
-        return_ex2 : in std_logic;
-        return_mem : in std_logic;
-        return_wb  : in std_logic;
-
-        -- Interrupt
-        intr_pending   : in std_logic;
-        intr_active    : in std_logic;
-        intr_pc_write  : in std_logic;
-        software_flush : in std_logic;
-
-        -- PC Control
-        pc_write : out std_logic;
-        pc_src   : out std_logic_vector(1 downto 0);
-
-        -- Hold Control
-        hold_en      : out std_logic;
-        hold_flush   : out std_logic;
-        direct_instr : out std_logic;
-
-        -- Pipeline Valid Control
-        if_id_valid_out   : out std_logic;
-        id_ex1_valid_out  : out std_logic;
-        ex1_ex2_valid_out : out std_logic;
-
-        -- Interrupt Control
-        pipeline_empty : out std_logic
-    );
-end entity hazard_unit;
-
-
-architecture arch of hazard_unit is
-
-    signal load_use : std_logic;
-
-begin
-
-    --------------------------------------------------
-    -- 1. Load-Use Hazard
-    --------------------------------------------------
-
-    load_use <= '1' when
-        id_valid = '1' and
-        (
-            (
-                ex1_valid = '1' and
-                ex1_mem_read = '1' and
-                (
-                    (id_use_rsrc1 = '1' and
-                     ex1_rdst = id_rsrc1)
-                    or
-                    (id_use_rsrc2 = '1' and
-                     ex1_rdst = id_rsrc2)
-                )
-            )
-            or
-            (
-                ex2_valid = '1' and
-                ex2_mem_read = '1' and
-                (
-                    (id_use_rsrc1 = '1' and
-                     ex2_rdst = id_rsrc1)
-                    or
-                    (id_use_rsrc2 = '1' and
-                     ex2_rdst = id_rsrc2)
-                )
-            )
-        )
-        else '0';
-
-
-    --------------------------------------------------
-    -- 2. PC Write
-    --------------------------------------------------
-
-    pc_write <= '1' when intr_pc_write = '1'
-
-                else '0' when intr_active = '1'
-
-                else '1' when return_wb = '1'
-
-                else '0' when return_ex2 = '1' or
-                              return_mem = '1'
-
-                else '0' when software_flush = '1'
-
-                else '1' when branch_taken = '1'
-
-                else '0' when intr_pending = '1' and
-                              not (id_valid = '1' and
-                                   fetch_imm = '1')
-
-                else not mem_busy and
-                     not load_use and
-                     not swap_first;
-
-
-    --------------------------------------------------
-    -- 3. PC Source
-    --------------------------------------------------
-
-    pc_src <= "10" when intr_pc_write = '1' or
-                        return_wb = '1'
-
-              else "01" when branch_taken = '1'
-
-              else "00";
-
-
-    --------------------------------------------------
-    -- 4. IF/ID Valid
-    --------------------------------------------------
-
-    if_id_valid_out <= '0' when
-        intr_active = '1' or
-        intr_pending = '1' or
-        software_flush = '1' or
-        return_ex2 = '1' or
-        return_mem = '1' or
-        return_wb = '1' or
-        branch_taken = '1' or
-        mem_busy = '1' or
-        load_use = '1' or
-        swap_first = '1' or
-        (id_valid = '1' and fetch_imm = '1')
-
-        else '1';
-
-
-    --------------------------------------------------
-    -- 5. ID/EX1 Valid
-    --------------------------------------------------
-
-    id_ex1_valid_out <= '0' when
-        intr_active = '1' or
-        software_flush = '1' or
-        return_ex2 = '1' or
-        return_mem = '1' or
-        return_wb = '1' or
-        branch_taken = '1' or
-        load_use = '1' or
-        (fetch_imm = '1' and mem_busy = '1')
-        else id_valid;
-
-
-    --------------------------------------------------
-    -- 6. EX1/EX2 Valid
-    --------------------------------------------------
-
-    ex1_ex2_valid_out <= ex1_valid and
-                         not branch_taken and
-                         not return_ex2 and
-                         not intr_active and
-                         not software_flush;
-
-
-    --------------------------------------------------
-    -- 7. Hold Enable
-    --------------------------------------------------
-
-    hold_en <= '1' when
-        intr_active = '0' and
-        software_flush = '0' and
-        branch_taken = '0' and
-        return_ex2 = '0' and
-        return_mem = '0' and
-        return_wb = '0' and
-        id_valid = '1' and
-        hold_valid = '0' and
-        (
-            load_use = '1' or
-            (fetch_imm = '1' and mem_busy = '1') or
-            swap_first = '1'
-        )
-
-        else '0';
-
-
-    --------------------------------------------------
-    -- 8. Hold Flush
-    --------------------------------------------------
-
-    hold_flush <= '1' when
-        branch_taken = '1' or
-        return_ex2 = '1' or
-        intr_active = '1' or
-        software_flush = '1'
-
-        else hold_valid and
-             id_ex1_valid_out and
-             not swap_first;
-
-
-    --------------------------------------------------
-    -- 9. Instruction Source
-    --------------------------------------------------
-
-    direct_instr <= not hold_valid;
-
-
-    --------------------------------------------------
-    -- 10. Pipeline Empty
-    --------------------------------------------------
-
-    pipeline_empty <= not
-        (
-            id_valid or
-            ex1_valid or
-            ex2_valid or
-            mem_valid or
-            wb_valid
-        );
-
-end architecture arch;
-
-=== pc_unit.vhd ===
-
+===== pc_unit.vhd =====
 --------------------------------------------------------------------------------
 -- File        : pc_unit.vhd
 -- Owner       : [P1] Member 1
@@ -1371,8 +1165,8 @@ begin
 
 end architecture rtl;
 
-=== pkg_cpu.vhd ===
 
+===== pkg_cpu.vhd =====
 --------------------------------------------------------------------------------
 -- File        : pkg_cpu.vhd
 -- Owner       : Shared (Team 11)
@@ -1472,8 +1266,8 @@ package pkg_cpu is
 
 end package pkg_cpu;
 
-=== processor_top.vhd ===
 
+===== processor_top.vhd =====
 --------------------------------------------------------------------------------
 -- File        : processor_top.vhd
 -- Owner       : [P4] Member 4
@@ -1523,16 +1317,13 @@ architecture structural of processor_top is
     ----------------------------------------------------------------------------
     signal if_pc            : std_logic_vector(11 downto 0);
     signal if_pc_plus1      : std_logic_vector(11 downto 0);
-    signal if_valid_out     : std_logic;
 
     signal hold_instr       : std_logic_vector(31 downto 0);
     signal hold_pc          : std_logic_vector(11 downto 0);
-    signal hold_valid       : std_logic;
 
     ----------------------------------------------------------------------------
     -- ID Wires
     ----------------------------------------------------------------------------
-    signal id_flush_sig     : std_logic;
     signal id_read_data1    : std_logic_vector(31 downto 0);
     signal id_read_data2    : std_logic_vector(31 downto 0);
     signal id_imm_ext       : std_logic_vector(31 downto 0);
@@ -1561,23 +1352,20 @@ architecture structural of processor_top is
     signal id_is_interrupt  : std_logic;
     signal id_is_int_sw     : std_logic;
     signal id_is_int_hw     : std_logic;
-    signal id_hw_pc_sel     : std_logic; -- [ASK] unassigned inside control_unit.vhd
-    signal id_hw_last_instr : std_logic; -- [ASK] always '0' inside control_unit.vhd
+    signal id_hw_int_push_pc: std_logic; -- modified by eid
+    signal id_int_read_pc   : std_logic; -- modified by eid
     signal id_pc_src_int    : std_logic;
     signal id_is_ret        : std_logic;
     signal id_is_swap_fst   : std_logic;
+    signal id_is_swap_snd   : std_logic;
     signal id_is_hlt        : std_logic;
     signal id_swap_active   : std_logic;
     signal id_select_in     : std_logic;
-    signal id_valid_out     : std_logic;
     signal id_fetch_imm     : std_logic;
-    signal id_valid_raw     : std_logic;
-    signal id_pipe_busy     : std_logic := '0'; -- [ASK] unused inside control_unit.vhd
 
     ----------------------------------------------------------------------------
     -- ID/EX1 -> EX1 Wires
     ----------------------------------------------------------------------------
-    signal id_ex1_valid_in  : std_logic;
     signal ex1_read_data1   : std_logic_vector(31 downto 0);
     signal ex1_read_data2   : std_logic_vector(31 downto 0);
     signal ex1_pc_val       : std_logic_vector(11 downto 0);
@@ -1605,6 +1393,8 @@ architecture structural of processor_top is
     signal ex1_swap_first   : std_logic;
     signal ex1_select_in    : std_logic;
     signal ex1_is_interrupt : std_logic;
+    signal ex1_hw_int_push_pc: std_logic; -- modified by eid
+    signal ex1_int_read_pc  : std_logic; -- modified by eid
     signal ex1_is_ret       : std_logic;
     signal ex1_valid        : std_logic;
 
@@ -1612,8 +1402,7 @@ architecture structural of processor_top is
     signal ex1_fwd_b_data   : std_logic_vector(31 downto 0);
     signal ex1_flags_out    : std_logic_vector(2 downto 0);
 
-    -- [ASK] Missing from reg_id_ex1.vhd / control_unit.vhd (needed by forwarding_unit):
-    signal ex1_is_swap_snd  : std_logic := '0';
+    signal ex1_is_swap_snd  : std_logic;
 
     ----------------------------------------------------------------------------
     -- EX1/EX2 -> EX2 Wires
@@ -1642,6 +1431,8 @@ architecture structural of processor_top is
     signal ex2_out_en        : std_logic;
     signal ex2_swap_first    : std_logic;
     signal ex2_is_interrupt  : std_logic;
+    signal ex2_hw_int_push_pc: std_logic; -- modified by eid
+    signal ex2_int_read_pc   : std_logic; -- modified by eid
     signal ex2_is_ret        : std_logic;
     signal ex2_valid         : std_logic;
 
@@ -1651,13 +1442,11 @@ architecture structural of processor_top is
     signal ex2_branch_taken  : std_logic;
     signal ex2_branch_target : std_logic_vector(11 downto 0);
 
-    -- [ASK] Missing from reg_ex1_ex2.vhd (needed by stage_ex2):
-    signal ex2_imm_ext_sig   : std_logic_vector(31 downto 0) := (others => '0');
-    signal ex2_flags_alu1    : std_logic_vector(2 downto 0)  := (others => '0');
+    signal ex2_imm_ext_sig   : std_logic_vector(31 downto 0);
 
-    -- flag_reg wires [ASK: verify stage placement & clear_flags driver]
+    -- flag_reg wires (connected to stage_ex2 flags_alu1_in & ccr_out)
     signal ccr_reg_out       : std_logic_vector(2 downto 0);
-    signal flag_clear_vec    : std_logic_vector(2 downto 0) := (others => '0');
+    signal flag_clear_vec    : std_logic_vector(2 downto 0);
 
     ----------------------------------------------------------------------------
     -- EX2/MEM -> MEM Wires
@@ -1676,13 +1465,17 @@ architecture structural of processor_top is
     signal mem_sp_op         : std_logic;
     signal mem_out_en        : std_logic;
     signal mem_is_interrupt  : std_logic;
+    signal mem_hw_int_push_pc: std_logic; -- modified by eid
+    signal mem_int_read_pc   : std_logic; -- modified by eid
+    signal mem_is_int_out    : std_logic;
+    signal mem_is_int_gated  : std_logic;
     signal mem_is_ret        : std_logic;
     signal mem_valid         : std_logic;
     signal mem_busy          : std_logic;
 
     -- [ASK] Missing drivers for stage_mem.vhd:
     signal mem_is_call       : std_logic := '0';
-    signal mem_hw_rst_sel    : std_logic_vector(1 downto 0) := "11"; -- "11" = normal
+    -- signal mem_hw_rst_sel    : std_logic_vector(1 downto 0) := "11"; -- "11" = normal
 
     ----------------------------------------------------------------------------
     -- MEM/WB -> WB Wires
@@ -1707,28 +1500,17 @@ architecture structural of processor_top is
     signal hu_pc_src         : std_logic_vector(1 downto 0);
     signal hu_hold_en        : std_logic;
     signal hu_direct_instr   : std_logic;
-    signal hu_cu_valid_in    : std_logic;
     signal hu_id_ex1_valid   : std_logic;
     signal hu_ex1_ex2_valid  : std_logic;
     signal hu_rti_ret        : std_logic;
     signal hu_ex1_mem_read   : std_logic;
     signal hu_ex2_mem_read   : std_logic;
-
+    signal valid_in_control_unit :std_logic ;--added
 begin
 
     ----------------------------------------------------------------------------
     -- Glue Logic
     ----------------------------------------------------------------------------
-    -- Valid bit for fetched instruction (0 during reset until first clock edge)
-    process(clk, rst_n)
-    begin
-        if rst_n = '0' then
-            if_valid_out <= '0';
-        elsif rising_edge(clk) then
-            if_valid_out <= '1';
-        end if;
-    end process;
-
     ex2_eff_addr_32   <= (31 downto 12 => '0') & ex2_eff_addr; -- [ASK] 12b -> 32b
 
     wb_is_ret_gated   <= wb_is_ret and wb_valid;
@@ -1738,8 +1520,8 @@ begin
     hu_ex1_mem_read   <= ex1_mem_read and ex1_valid;
     hu_ex2_mem_read   <= ex2_mem_read and ex2_valid;
 
-    id_flush_sig      <= not hu_id_ex1_valid;
-    id_ex1_valid_in   <= id_valid_out and hu_id_ex1_valid;
+    mem_is_int_gated  <= (mem_is_int_out and mem_valid) or mem_hw_int_push_pc; -- modified by eid
+    flag_clear_vec    <= ccr_reg_out and (not ex2_ccr_out);
 
     ex1_ex2_valid_in  <= ex1_valid and hu_ex1_ex2_valid;
 
@@ -1800,10 +1582,8 @@ begin
             hold_en   => hu_hold_en,
             instr_in  => ram_data_out,
             pc_in     => if_pc,
-            valid_in  => if_valid_out,
             instr_out => hold_instr,
-            pc_out    => hold_pc,
-            valid_out => hold_valid
+            pc_out    => hold_pc
         );
 
     ----------------------------------------------------------------------------
@@ -1816,16 +1596,13 @@ begin
             ram_instr_in     => ram_data_out,
             hold_instr_in    => hold_instr,
             pc_in            => if_pc,
+            valid_in         => valid_in_control_unit, 
             pc_plus1_in      => if_pc_plus1,
-            if_valid_in      => if_valid_out,
-            hold_valid_in    => hold_valid,
+            hold_pc_in       => hold_pc,
             direct_instr     => hu_direct_instr,
-            id_flush         => id_flush_sig,
-            cu_valid_in      => hu_cu_valid_in,
             intr_in          => intr_in,
-            pipeline_busy    => id_pipe_busy,
             branch_taken     => ex2_branch_taken,
-            interrupt_in_mem => mem_is_interrupt,
+            interrupt_in_mem => mem_is_int_gated,
             rf_raddr1        => rf_raddr1,
             rf_raddr2        => rf_raddr2,
             rf_rdata1        => rf_rdata1,
@@ -1859,17 +1636,16 @@ begin
             is_interrupt     => id_is_interrupt,
             is_interrupt_sw  => id_is_int_sw,
             is_interrupt_hw  => id_is_int_hw,
-            hw_PC_sel        => id_hw_pc_sel,
-            hw_last_instr    => id_hw_last_instr,
+            HW_INT_Push_PC   => id_hw_int_push_pc, -- modified by eid
+            INT_read_PC      => id_int_read_pc,    -- modified by eid
             pc_src_int       => id_pc_src_int,
             ret_rti_out      => id_is_ret,
             is_swap_first    => id_is_swap_fst,
+            is_swap_second   => id_is_swap_snd,
             is_hlt           => id_is_hlt,
             swap_active      => id_swap_active,
             select_in        => id_select_in,
-            valid_out        => id_valid_out,
-            fetch_imm_out    => id_fetch_imm,
-            id_valid_raw     => id_valid_raw
+            fetch_imm_out    => id_fetch_imm
         );
 
     ----------------------------------------------------------------------------
@@ -1905,10 +1681,13 @@ begin
             preserve_flags_in  => id_pres_flags,
             out_en_in          => id_out_en,
             swap_first_in      => id_is_swap_fst,
+            swap_second_in     => id_is_swap_snd,
             select_in_in       => id_select_in,
             is_interrupt_in    => id_is_interrupt,
+            hw_int_push_pc_in  => id_hw_int_push_pc,  -- modified by eid
+            int_read_pc_in     => id_int_read_pc,     -- modified by eid
             is_ret_in          => id_is_ret,
-            valid_in           => id_ex1_valid_in,
+            valid_in           => hu_id_ex1_valid,
             read_data1_out     => ex1_read_data1,
             read_data2_out     => ex1_read_data2,
             pc_val_out         => ex1_pc_val,
@@ -1934,8 +1713,11 @@ begin
             preserve_flags_out => ex1_pres_flags,
             out_en_out         => ex1_out_en,
             swap_first_out     => ex1_swap_first,
+            swap_second_out    => ex1_is_swap_snd,
             select_in_out      => ex1_select_in,
             is_interrupt_out   => ex1_is_interrupt,
+            hw_int_push_pc_out => ex1_hw_int_push_pc, -- modified by eid
+            int_read_pc_out    => ex1_int_read_pc,    -- modified by eid
             is_ret_out         => ex1_is_ret,
             valid_out          => ex1_valid
         );
@@ -1968,6 +1750,7 @@ begin
         port map (
             clk            => clk,
             rst_n          => rst_n,
+            branch_taken   =>ex2_branch_taken,
             valid_in       => ex1_valid,
             flags_in       => ex1_flags_out,
             flag_en        => ex1_flag_en,
@@ -1987,6 +1770,7 @@ begin
             en                 => '1',
             alu1_val_in        => ex1_alu1_res,
             read_data2_in      => ex1_fwd_b_data,
+            imm_ext_in         => id_imm_ext,
             pc_val_in          => ex1_pc_val,
             write_addr_in      => ex1_write_addr,
             rsrc2_addr_in      => ex1_rsrc2,
@@ -2008,10 +1792,13 @@ begin
             out_en_in          => ex1_out_en,
             swap_first_in      => ex1_swap_first,
             is_interrupt_in    => ex1_is_interrupt,
+            hw_int_push_pc_in  => ex1_hw_int_push_pc, -- modified by eid
+            int_read_pc_in     => ex1_int_read_pc,    -- modified by eid
             is_ret_in          => ex1_is_ret,
             valid_in           => ex1_ex2_valid_in,
             alu1_val_out       => ex2_alu1_val,
             read_data2_out     => ex2_read_data2,
+            imm_ext_out        => ex2_imm_ext_sig,
             pc_val_out         => ex2_pc_val,
             write_addr_out     => ex2_write_addr,
             rsrc2_addr_out     => ex2_rsrc2,
@@ -2033,6 +1820,8 @@ begin
             out_en_out         => ex2_out_en,
             swap_first_out     => ex2_swap_first,
             is_interrupt_out   => ex2_is_interrupt,
+            hw_int_push_pc_out => ex2_hw_int_push_pc, -- modified by eid
+            int_read_pc_out    => ex2_int_read_pc,    -- modified by eid
             is_ret_out         => ex2_is_ret,
             valid_out          => ex2_valid
         );
@@ -2046,8 +1835,8 @@ begin
             rst_n         => rst_n,
             valid_in      => ex2_valid,
             read_data2_in => ex2_read_data2,
-            imm_ext_in    => ex2_imm_ext_sig, -- [ASK] missing imm_ext in reg_ex1_ex2
-            flags_alu1_in => ex2_flags_alu1,  -- [ASK] missing flags_alu1 in reg_ex1_ex2
+            imm_ext_in    => ex2_imm_ext_sig,
+            flags_alu1_in => ccr_reg_out,
             jz_in         => ex2_jz,
             jn_in         => ex2_jn,
             jc_in         => ex2_jc,
@@ -2083,6 +1872,8 @@ begin
             sp_op_in          => ex2_sp_op,
             out_en_in         => ex2_out_en,
             is_interrupt_in   => ex2_is_interrupt,
+            hw_int_push_pc_in => ex2_hw_int_push_pc, -- modified by eid
+            int_read_pc_in    => ex2_int_read_pc,    -- modified by eid
             is_ret_in         => ex2_is_ret,
             valid_in          => ex2_valid,
             alu1_val_out      => mem_alu1_val,
@@ -2099,6 +1890,8 @@ begin
             sp_op_out         => mem_sp_op,
             out_en_out        => mem_out_en,
             is_interrupt_out  => mem_is_interrupt,
+            hw_int_push_pc_out=> mem_hw_int_push_pc, -- modified by eid
+            int_read_pc_out   => mem_int_read_pc,    -- modified by eid
             is_ret_out        => mem_is_ret,
             valid_out         => mem_valid
         );
@@ -2111,19 +1904,21 @@ begin
             clk              => clk,
             rst_n            => rst_n,
             valid_in         => mem_valid,
-            int_save_pc      => mem_is_interrupt,
+            is_interrupt_in  => mem_is_interrupt,   -- modified by eid
+            HW_INT_Push_PC   => mem_hw_int_push_pc, -- modified by eid
+            INT_read_PC      => mem_int_read_pc,    -- modified by eid
             is_call          => mem_is_call,     -- [ASK] unused inside stage_mem
             mem_read_in      => mem_read_mem,
-            mem_write_in     => mem_write_mem,
+            mem_write_in     => mem_write_mem,  
             mem_addr_sel_in  => mem_addr_sel_mem,
             mem_wdata_sel_in => mem_wdata_sel_mem,
-            hw_rst_sel       => mem_hw_rst_sel,  -- [ASK] driver undefined
             sp_en_in         => mem_sp_en,
             sp_op_in         => mem_sp_op,
             alu1_val_in      => mem_alu1_val,
             eff_addr_in      => mem_eff_addr,
             pc_val_in        => mem_pc_val,
             if_pc_in         => if_pc,
+            is_interrupt_out => mem_is_int_out,
             ram_we_out       => ram_we,
             ram_addr_out     => ram_addr,
             ram_wdata_out    => ram_wdata,
@@ -2181,7 +1976,7 @@ begin
             id_ex1_rsrc1          => ex1_rsrc1,
             id_ex1_rsrc2          => ex1_rsrc2,
             id_ex1_alu_src        => ex1_alu_src,
-            id_ex1_is_swap_second => ex1_is_swap_snd, -- [ASK]
+            id_ex1_is_swap_second => ex1_is_swap_snd,
             ex1_ex2_valid         => ex2_valid,
             ex1_ex2_regwr         => ex2_reg_write,
             ex1_ex2_mem_read      => ex2_mem_read,
@@ -2227,22 +2022,18 @@ begin
             pc_src            => hu_pc_src,
             hold_en           => hu_hold_en,
             direct_instr      => hu_direct_instr,
-            cu_valid_in       => hu_cu_valid_in,
+            valid_out         =>valid_in_control_unit,
             id_ex1_valid_out  => hu_id_ex1_valid,
             ex1_ex2_valid_out => hu_ex1_ex2_valid
         );
 
 end architecture structural;
 
-=== ram_m10k.vhd ===
-
---------------------------------------------------------------------------------
--- File        : ram_m10k.vhd
--- Description : Unified 4096 x 32-bit Synchronous M10K Memory (Von-Neumann).
---------------------------------------------------------------------------------
+===== ram_m10k.vhd =====
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
+use std.textio.all;
 use work.pkg_cpu.all;
 
 entity ram_m10k is
@@ -2260,21 +2051,42 @@ end entity ram_m10k;
 
 architecture rtl of ram_m10k is
     type ram is array (0 to 4095) of std_logic_vector(31 downto 0);
-    signal  ram1 :ram :=(others=>(others=>'0'));
+
+    impure function load_ram(filename : string) return ram is
+        file     f   : text open read_mode is filename;
+        variable l   : line;
+        variable tmp : ram := (others => (others => '0'));
+        variable val : std_logic_vector(31 downto 0);
+        variable idx : integer := 0;
+        variable ok  : boolean;
+    begin
+        while not endfile(f) and idx < 4096 loop
+            readline(f, l);
+            hread(l, val, ok);
+            if ok then
+                tmp(idx) := val;
+                idx := idx + 1;
+            end if;
+        end loop;
+        return tmp;
+    end function load_ram;
+
+    signal ram1 : ram := load_ram(INIT_FILE);
+
 begin
-    process(clk) begin
-        if(rising_edge(clk))then
-            if(we='1')then
-                ram1(to_integer(unsigned(addr)))<=data_in;
+    process(clk)
+    begin
+        if rising_edge(clk) then
+            if we = '1' then
+                ram1(to_integer(unsigned(addr))) <= data_in;
             else
-                data_out<=ram1(to_integer(unsigned(addr)));
+                data_out <= ram1(to_integer(unsigned(addr)));
             end if;
         end if;
     end process;
 end architecture rtl;
 
-=== reg_ex1_ex2.vhd ===
-
+===== reg_ex1_ex2.vhd =====
 --------------------------------------------------------------------------------
 -- File        : reg_ex1_ex2.vhd
 -- Description : EX1/EX2 Pipeline Register â€” Total = 104 bits
@@ -2292,6 +2104,7 @@ entity reg_ex1_ex2 is
         -- Data Inputs (82 bits)
         alu1_val_in        : in  std_logic_vector(31 downto 0);
         read_data2_in      : in  std_logic_vector(31 downto 0);
+        imm_ext_in         : in  std_logic_vector(31 downto 0);
         pc_val_in          : in  std_logic_vector(11 downto 0);
         write_addr_in      : in  std_logic_vector(2 downto 0);
         rsrc2_addr_in      : in  std_logic_vector(2 downto 0);
@@ -2314,11 +2127,14 @@ entity reg_ex1_ex2 is
         out_en_in          : in  std_logic;
         swap_first_in      : in  std_logic;
         is_interrupt_in    : in  std_logic;
+        hw_int_push_pc_in  : in  std_logic; -- modified by eid
+        int_read_pc_in     : in  std_logic; -- modified by eid
         is_ret_in          : in  std_logic;
         valid_in           : in  std_logic;
         -- Data Outputs (82 bits)
         alu1_val_out       : out std_logic_vector(31 downto 0);
         read_data2_out     : out std_logic_vector(31 downto 0);
+        imm_ext_out        : out std_logic_vector(31 downto 0);
         pc_val_out         : out std_logic_vector(11 downto 0);
         write_addr_out     : out std_logic_vector(2 downto 0);
         rsrc2_addr_out     : out std_logic_vector(2 downto 0);
@@ -2341,8 +2157,9 @@ entity reg_ex1_ex2 is
         out_en_out         : out std_logic;
         swap_first_out     : out std_logic;
         is_interrupt_out   : out std_logic;
+        hw_int_push_pc_out : out std_logic; -- modified by eid
+        int_read_pc_out    : out std_logic; -- modified by eid
         is_ret_out         : out std_logic;
-        ex1_ex2_is_swap_first :out std_logic;
         valid_out          : out std_logic
     );
 end entity reg_ex1_ex2;
@@ -2354,6 +2171,7 @@ begin
         if rst_n = '0' then
             alu1_val_out       <= (others => '0');
             read_data2_out     <= (others => '0');
+            imm_ext_out        <= (others => '0');
             pc_val_out         <= (others => '0');
             write_addr_out     <= (others => '0');
             rsrc2_addr_out     <= (others => '0');
@@ -2375,12 +2193,15 @@ begin
             out_en_out         <= '0';
             swap_first_out     <= '0';
             is_interrupt_out   <= '0';
+            hw_int_push_pc_out <= '0'; -- modified by eid
+            int_read_pc_out    <= '0'; -- modified by eid
             is_ret_out         <= '0';
             valid_out          <= '0';
         elsif rising_edge(clk) then
             if en = '1' then
                 alu1_val_out       <= alu1_val_in;
                 read_data2_out     <= read_data2_in;
+                imm_ext_out        <= imm_ext_in;
                 pc_val_out         <= pc_val_in;
                 write_addr_out     <= write_addr_in;
                 rsrc2_addr_out     <= rsrc2_addr_in;
@@ -2402,6 +2223,8 @@ begin
                 out_en_out         <= out_en_in;
                 swap_first_out     <= swap_first_in;
                 is_interrupt_out   <= is_interrupt_in;
+                hw_int_push_pc_out <= hw_int_push_pc_in; -- modified by eid
+                int_read_pc_out    <= int_read_pc_in;    -- modified by eid
                 is_ret_out         <= is_ret_in;
                 valid_out          <= valid_in;
             end if;
@@ -2409,8 +2232,8 @@ begin
     end process;
 end architecture rtl;
 
-=== reg_ex2_mem.vhd ===
 
+===== reg_ex2_mem.vhd =====
 --------------------------------------------------------------------------------
 -- File        : reg_ex2_mem.vhd
 -- Description : EX2/MEM Pipeline Register â€” Total = 91 bits
@@ -2441,6 +2264,8 @@ entity reg_ex2_mem is
         sp_op_in          : in  std_logic;
         out_en_in         : in  std_logic;
         is_interrupt_in   : in  std_logic;
+        hw_int_push_pc_in : in  std_logic; -- modified by eid
+        int_read_pc_in    : in  std_logic; -- modified by eid
         is_ret_in         : in  std_logic;
         valid_in          : in  std_logic;
         -- Data Outputs (79 bits)
@@ -2459,6 +2284,8 @@ entity reg_ex2_mem is
         sp_op_out         : out std_logic;
         out_en_out        : out std_logic;
         is_interrupt_out  : out std_logic;
+        hw_int_push_pc_out: out std_logic; -- modified by eid
+        int_read_pc_out   : out std_logic; -- modified by eid
         is_ret_out        : out std_logic;
         valid_out         : out std_logic
     );
@@ -2483,6 +2310,8 @@ begin
             sp_op_out         <= '0';
             out_en_out        <= '0';
             is_interrupt_out  <= '0';
+            hw_int_push_pc_out<= '0'; -- modified by eid
+            int_read_pc_out   <= '0'; -- modified by eid
             is_ret_out        <= '0';
             valid_out         <= '0';
         elsif rising_edge(clk) then
@@ -2501,6 +2330,8 @@ begin
                 sp_op_out         <= sp_op_in;
                 out_en_out        <= out_en_in;
                 is_interrupt_out  <= is_interrupt_in;
+                hw_int_push_pc_out<= hw_int_push_pc_in; -- modified by eid
+                int_read_pc_out   <= int_read_pc_in;    -- modified by eid
                 is_ret_out        <= is_ret_in;
                 valid_out         <= valid_in;
             end if;
@@ -2508,8 +2339,8 @@ begin
     end process;
 end architecture rtl;
 
-=== reg_file.vhd ===
 
+===== reg_file.vhd =====
 --------------------------------------------------------------------------------
 -- File        : reg_file.vhd
 -- Owner       : [P2] Member 2
@@ -2561,12 +2392,12 @@ begin
     regs(to_integer(unsigned(read_addr2)));
 end architecture rtl;
 
-=== reg_hold.vhd ===
 
+===== reg_hold.vhd =====
 --------------------------------------------------------------------------------
 -- File        : reg_hold.vhd
--- Description : Hold_Reg (IF -> ID Parallel Holding Register) â€” Total = 45 bits
---               32-bit instr_registered + 12-bit PC_registered + 1-bit Valid.
+-- Description : Hold_Reg (IF -> ID Parallel Holding Register) -- Total = 44 bits
+--               32-bit instr_registered + 12-bit PC_registered.
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -2579,10 +2410,8 @@ entity reg_hold is
         hold_en   : in  std_logic;
         instr_in  : in  std_logic_vector(31 downto 0);
         pc_in     : in  std_logic_vector(11 downto 0);
-        valid_in  : in  std_logic;
         instr_out : out std_logic_vector(31 downto 0);
-        pc_out    : out std_logic_vector(11 downto 0);
-        valid_out : out std_logic
+        pc_out    : out std_logic_vector(11 downto 0)
     );
 end entity reg_hold;
 
@@ -2593,19 +2422,17 @@ begin
         if rst_n = '0' then
             instr_out <= (others => '0');
             pc_out    <= (others => '0');
-            valid_out <= '0';
         elsif rising_edge(clk) then
             if hold_en = '1' then
                 instr_out <= instr_in;
                 pc_out    <= pc_in;
-                valid_out <= valid_in;
             end if;
         end if;
     end process;
 end architecture rtl;
 
-=== reg_id_ex1.vhd ===
 
+===== reg_id_ex1.vhd =====
 --------------------------------------------------------------------------------
 -- File        : reg_id_ex1.vhd
 -- Description : ID/EX1 Pipeline Register â€” Total = 113 bits
@@ -2647,8 +2474,11 @@ entity reg_id_ex1 is
         preserve_flags_in  : in  std_logic;
         out_en_in          : in  std_logic;
         swap_first_in      : in  std_logic;
+        swap_second_in     : in  std_logic;
         select_in_in       : in  std_logic;
         is_interrupt_in    : in  std_logic;
+        hw_int_push_pc_in  : in  std_logic; -- modified by eid
+        int_read_pc_in     : in  std_logic; -- modified by eid
         is_ret_in          : in  std_logic;
         valid_in           : in  std_logic;
         -- Data Outputs (85 bits)
@@ -2678,8 +2508,11 @@ entity reg_id_ex1 is
         preserve_flags_out : out std_logic;
         out_en_out         : out std_logic;
         swap_first_out     : out std_logic;
+        swap_second_out    : out std_logic;
         select_in_out      : out std_logic;
         is_interrupt_out   : out std_logic;
+        hw_int_push_pc_out : out std_logic; -- modified by eid
+        int_read_pc_out    : out std_logic; -- modified by eid
         is_ret_out         : out std_logic;
         valid_out          : out std_logic
     );
@@ -2715,8 +2548,11 @@ begin
             preserve_flags_out <= '0';
             out_en_out         <= '0';
             swap_first_out     <= '0';
+            swap_second_out    <= '0';
             select_in_out      <= '0';
             is_interrupt_out   <= '0';
+            hw_int_push_pc_out <= '0'; -- modified by eid
+            int_read_pc_out    <= '0'; -- modified by eid
             is_ret_out         <= '0';
             valid_out          <= '0';
         elsif rising_edge(clk) then
@@ -2746,8 +2582,11 @@ begin
                 preserve_flags_out <= preserve_flags_in;
                 out_en_out         <= out_en_in;
                 swap_first_out     <= swap_first_in;
+                swap_second_out    <= swap_second_in;
                 select_in_out      <= select_in_in;
                 is_interrupt_out   <= is_interrupt_in;
+                hw_int_push_pc_out <= hw_int_push_pc_in; -- modified by eid
+                int_read_pc_out    <= int_read_pc_in;    -- modified by eid
                 is_ret_out         <= is_ret_in;
                 valid_out          <= valid_in;
             end if;
@@ -2755,8 +2594,8 @@ begin
     end process;
 end architecture rtl;
 
-=== reg_mem_wb.vhd ===
 
+===== reg_mem_wb.vhd =====
 --------------------------------------------------------------------------------
 -- File        : reg_mem_wb.vhd
 -- Description : MEM/WB Pipeline Register â€” Total = 39 bits
@@ -2815,8 +2654,8 @@ begin
     end process;
 end architecture rtl;
 
-=== sign_extend.vhd ===
 
+===== sign_extend.vhd =====
 --------------------------------------------------------------------------------
 -- File        : sign_extend.vhd
 -- Owner       : [P2] Member 2
@@ -2840,8 +2679,8 @@ begin
   imm_out <= (31 downto 16 => imm_in(15)) & imm_in;
 end architecture rtl;
 
-=== sp_unit.vhd ===
 
+===== sp_unit.vhd =====
 --------------------------------------------------------------------------------
 -- File        : sp_unit.vhd
 -- Description : 12-bit Stack Pointer initialized to 4095 (0xFFF) with SP +/- 1.
@@ -2871,19 +2710,18 @@ begin
     if (rst_n = '0') then
       sp_reg <= x"00000FFF";
     elsif (rising_edge(clk)) then
-
       if (sp_en = '1' and sp_op = '1') then
-        sp_reg <= sp_reg + 1;
-      elsif (sp_en = '1' and sp_op = '0') then
         sp_reg <= sp_reg - 1;
+      elsif (sp_en = '1' and sp_op = '0') then
+        sp_reg <= sp_reg + 1;
       end if;
 
     end if;
   end process;
 end architecture rtl;
 
-=== stage_ex1.vhd ===
 
+===== stage_ex1.vhd =====
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -2954,8 +2792,8 @@ begin
 
 end architecture rtl;
 
-=== stage_ex2.vhd ===
 
+===== stage_ex2.vhd =====
 --------------------------------------------------------------------------------
 -- File        : stage_ex2.vhd
 -- Owner       : [P2] Member 2
@@ -3045,11 +2883,11 @@ end process;
             jmp_c := jc_in and flags_alu1_in(2);
 
             if jmp_n = '1' then
-                ccr_out <= flags_alu1_in and "110";
-            elsif jmp_c = '1' then
                 ccr_out <= flags_alu1_in and "101";
-            elsif jmp_z = '1' then
+            elsif jmp_c = '1' then
                 ccr_out <= flags_alu1_in and "011";
+            elsif jmp_z = '1' then
+                ccr_out <= flags_alu1_in and "110";
             else
                 ccr_out <= flags_alu1_in;
             end if;
@@ -3067,11 +2905,10 @@ end process;
 end process;
 
 
-    -- TODO [P2]: Connect ForwardC MUX, alu2, flag_reg, and branch resolution logic
 end architecture rtl;
 
-=== stage_id.vhd ===
 
+===== stage_id.vhd =====
 --------------------------------------------------------------------------------
 -- File        : stage_id.vhd
 -- Owner       : [P3] Member 3
@@ -3091,15 +2928,12 @@ entity stage_id is
     hold_instr_in    : in std_logic_vector(31 downto 0); -- instruction from hold register
     pc_in            : in std_logic_vector(11 downto 0); -- pc
     pc_plus1_in      : in std_logic_vector(11 downto 0); -- pc + 1
-    -- hold_pc_in    : in std_logic_vector(11 downto 0); -- [ASK] currently unused
-    if_valid_in      : in std_logic;
-    hold_valid_in    : in std_logic;
+    hold_pc_in       : in std_logic_vector(11 downto 0); -- pc from hold register
     direct_instr     : in std_logic;
-    cu_valid_in      : in std_logic; -- from hazard_unit.cu_valid_in
     intr_in          : in std_logic; -- control_unit.hw_intr_in
-    pipeline_busy    : in std_logic; -- [ASK] unused inside control_unit
     branch_taken     : in std_logic; -- control_unit.branch_taken
     interrupt_in_mem : in std_logic; -- control_unit.interrupt_in_mem
+    valid_in         : in std_logic;
     -- Register File Interface
     rf_raddr1        : out std_logic_vector(2 downto 0);
     rf_raddr2        : out std_logic_vector(2 downto 0);
@@ -3136,24 +2970,23 @@ entity stage_id is
     is_interrupt     : out std_logic;
     is_interrupt_sw  : out std_logic;
     is_interrupt_hw  : out std_logic;
-    hw_PC_sel        : out std_logic; -- [ASK] unassigned inside control_unit
-    hw_last_instr    : out std_logic; -- [ASK] always '0' inside control_unit
+    HW_INT_Push_PC   : out std_logic; -- modified by eid
+    INT_read_PC      : out std_logic; -- modified by eid
     pc_src_int       : out std_logic;
     ret_rti_out      : out std_logic;
     is_swap_first    : out std_logic;
+    is_swap_second   : out std_logic;
     is_hlt           : out std_logic;
     swap_active      : out std_logic; -- [ASK] unused in processor_top
     select_in        : out std_logic; -- [ASK] unused after ID
-    valid_out        : out std_logic; -- [ASK] identical to id_valid_raw after removing id_flush
-    fetch_imm_out    : out std_logic;
-    id_valid_raw     : out std_logic
+    fetch_imm_out    : out std_logic
   );
 end entity stage_id;
 
 architecture rtl of stage_id is
   signal instr_mux_out    : std_logic_vector(31 downto 0);
-  -- signal id_valid_raw_sig : std_logic;
-  -- signal cu_valid_eff     : std_logic;
+  signal pc_mux_out       : std_logic_vector(11 downto 0);
+  signal pc_plus1_mux_out : std_logic_vector(11 downto 0);
 
   -- Internal signals only for ports read inside stage_id (safe in both VHDL-93 & VHDL-2008)
   signal read2_src_sig    : std_logic;
@@ -3164,14 +2997,10 @@ architecture rtl of stage_id is
   signal op1_addr         : std_logic_vector(2 downto 0);
   signal op2_addr         : std_logic_vector(2 downto 0);
 begin
-  -- Select instruction & valid between direct RAM fetch and Hold_Reg
+  -- Select instruction & PC between direct RAM fetch and Hold_Reg
   instr_mux_out    <= ram_instr_in when direct_instr = '1' else hold_instr_in;
-  -- id_valid_raw_sig <= if_valid_in  when direct_instr = '1' else hold_valid_in;
-  -- cu_valid_eff     <= id_valid_raw_sig and cu_valid_in;
-
-  -- Both valid outputs now carry the raw valid (flushing is done by hu_id_ex1_valid)
-  id_valid_raw <= id_valid_raw_sig;
-  valid_out    <= id_valid_raw_sig;
+  pc_mux_out       <= pc_in        when direct_instr = '1' else hold_pc_in;
+  pc_plus1_mux_out <= pc_plus1_in  when direct_instr = '1' else std_logic_vector(unsigned(hold_pc_in) + 1);
 
   -- Sign Extend (16-bit immediate -> 32-bit)
   u_sign_extend : entity work.sign_extend
@@ -3179,23 +3008,23 @@ begin
       imm_in  => instr_mux_out(15 downto 0),
       imm_out => imm_ext_out
     );
-
+  
   -- Source & Destination Address MUXes (selectors kept as-is)
   op1_addr       <= instr_mux_out(22 downto 20);
-  op2_addr       <= instr_mux_out(19 downto 17) when read2_src_sig = '1' else
+  op2_addr       <= instr_mux_out(19 downto 17) when read2_src_sig = '0' else
                     instr_mux_out(25 downto 23);
   rf_raddr1      <= op1_addr;
   rf_raddr2      <= op2_addr;
   rsrc1_addr_out <= op1_addr;
   rsrc2_addr_out <= op2_addr;
-
+    
   write_addr_out <= instr_mux_out(25 downto 23) when swap_active_sig = '0' else
                     instr_mux_out(22 downto 20);
 
   -- Data & PC MUXes (selectors kept as-is)
   read_data1_out <= in_port_data when select_in_sig = '1' else rf_rdata1;
   read_data2_out <= rf_rdata2;
-  pc_val_out     <= pc_plus1_in  when call_instr_sig = '0' else pc_in;
+  pc_val_out <= pc_plus1_mux_out when call_instr_sig = '1' else pc_mux_out;
 
   -- Control Unit (pass-through outputs wired directly)
   u_control_unit : entity work.control_unit
@@ -3204,9 +3033,8 @@ begin
       rst_n            => rst_n,
       opcode           => instr_mux_out(31 downto 26),
       index_bit        => instr_mux_out(16),
-      valid_in         => cu_valid_eff,
+      valid_in         => valid_in,
       hw_intr_in       => intr_in,
-      pipeline_busy    => pipeline_busy,
       branch_taken     => branch_taken,
       interrupt_in_mem => interrupt_in_mem,
       reg_write        => reg_write,
@@ -3230,14 +3058,15 @@ begin
       is_interrupt     => is_interrupt,
       is_interrupt_sw  => is_interrupt_sw,
       is_interrupt_hw  => is_interrupt_hw,
-      hw_PC_sel        => hw_PC_sel,
-      hw_last_instr    => hw_last_instr,
+      HW_INT_Push_PC   => HW_INT_Push_PC, -- modified by eid
+      INT_read_PC      => INT_read_PC,    -- modified by eid
       pc_src_int       => pc_src_int,
       ret_rti_out      => ret_rti_out,
       select_in        => select_in_sig,
       read2_src        => read2_src_sig,
       swap_active      => swap_active_sig,
       is_swap_first    => is_swap_first,
+      is_swap_second   => is_swap_second,
       is_hlt           => is_hlt,
       fetch_imm        => fetch_imm_out
     );
@@ -3248,8 +3077,8 @@ begin
   swap_active <= swap_active_sig;
 end architecture rtl;
 
-=== stage_mem.vhd ===
 
+===== stage_mem.vhd =====
 -- File        : stage_mem.vhd
 
 library ieee;
@@ -3262,13 +3091,15 @@ entity stage_mem is
         clk              : in  std_logic;
         rst_n            : in  std_logic;
         valid_in         : in  std_logic;
-        int_save_pc      : in  std_logic; --  input port from Control Unit for H/W INT
+        is_interrupt_in     : in  std_logic;
+        HW_INT_Push_PC   : in  std_logic;
+        INT_read_PC      : in  std_logic;
         is_call          : in  std_logic ;
         mem_read_in      : in  std_logic;
         mem_write_in     : in  std_logic;
         mem_addr_sel_in  : in  std_logic_vector(2 downto 0);
         mem_wdata_sel_in : in  std_logic_vector(1 downto 0);
-        hw_rst_sel       : in  std_logic_vector(1 downto 0);
+        -- hw_rst_sel       : in  std_logic_vector(1 downto 0);
         sp_en_in         : in  std_logic;
         sp_op_in         : in  std_logic;
         alu1_val_in      : in  std_logic_vector(31 downto 0);
@@ -3295,17 +3126,20 @@ architecture rtl of stage_mem is
     signal mem_mux_sel        : std_logic_vector(1 downto 0);
 begin
     mem_mux_sel    <= mem_wdata_sel_in;
-    sp_en_valid    <= (sp_en_in and valid_in) or int_save_pc; -- enable SP update during H/W INT even if valid_in='0'
-    sp_op_final    <= '0' when int_save_pc = '1' else sp_op_in; --  Force PUSH op during H/W INT (check '0'/'1' in sp_unit)
-    mem_active     <= '1' when (hw_rst_sel /= "11") else -- frist cycle of rst or h/w intrrupt while choosing 3'd0 or 3'd1
-                      (valid_in and (mem_write_in or mem_read_in)) or int_save_pc;
+    sp_en_valid    <= (sp_en_in and valid_in) or HW_INT_Push_PC; -- enable SP update during H/W INT even if valid_in='0'
+    sp_op_final    <= '1' when HW_INT_Push_PC = '1' else sp_op_in; --  Force PUSH op during H/W INT (check '0'/'1' in sp_unit)
+    mem_active     <=(valid_in and (mem_write_in or mem_read_in)) or HW_INT_Push_PC or INT_read_pc;  -- frist cycle of rst or h/w intrrupt while choosing 3'd0 or 3'd1
+
     mem_busy_out   <= mem_active; -- to stop fetching instruction while using memory
-    ram_we_out     <= (mem_write_in and valid_in) or int_save_pc; --  force RAM write during H/W INT even if valid_in='0'
-    mux_addr_valid <= MADDR_SP        when int_save_pc = '1' else --  force Stack address during H/W INT
+    ram_we_out     <= (mem_write_in and (valid_in )) or HW_INT_Push_PC; --  force RAM write during H/W INT even if valid_in='0'
+    
+    mux_addr_valid <= MADDR_VEC_0     when rst_n ='0' else
+                      MADDR_SP        when HW_INT_Push_PC = '1' else --  force Stack address during H/W INT
+                      mem_addr_sel_in  when INT_read_pc ='1' else
                       mem_addr_sel_in when valid_in = '1'    else
                       "111";
 
-    is_interrupt_out<=int_save_pc;
+    is_interrupt_out<=is_interrupt_in;
     sp : entity work.sp_unit 
       port map(
         clk      => clk,
@@ -3317,11 +3151,11 @@ begin
     );
 
 
-    with hw_rst_sel select
-        final_mem_addr_sel <= MADDR_VEC_0    when "00",
-                              MADDR_VEC_0    when "01",
-                              MADDR_VEC_1    when "10",
-                              mux_addr_valid when others; 
+    -- with hw_rst_sel select
+    --     final_mem_addr_sel <= MADDR_VEC_0    when "00",
+    --                           MADDR_VEC_0    when "01",
+    --                           MADDR_VEC_1    when "10",
+    --                           mux_addr_valid when others; 
 
 
     with final_mem_addr_sel select
@@ -3344,8 +3178,8 @@ begin
     
 end architecture rtl;
 
-=== stage_wb.vhd ===
 
+===== stage_wb.vhd =====
 --------------------------------------------------------------------------------
 -- File        : stage_wb.vhd
 -- Owner       : [P4] Member 4
@@ -3395,3 +3229,4 @@ begin
         end if;
     end process;
 end architecture rtl;
+

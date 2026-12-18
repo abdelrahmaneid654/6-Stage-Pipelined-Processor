@@ -8,6 +8,7 @@ entity flag_reg is
         clk            : in  std_logic;
         rst_n          : in  std_logic;
         valid_in       : in  std_logic;
+        branch_taken       : in  std_logic;
         flags_in       : in  std_logic_vector(2 downto 0);
         flag_en        : in  std_logic;
         clear_flags    : in  std_logic_vector(2 downto 0);
@@ -34,7 +35,7 @@ begin
 
         elsif rising_edge(clk) then
 
-            if valid_in = '1' then
+            if (valid_in = '1' or branch_taken='1')then
 
                 if store_flags = '1' then
                     reserved_flags <= ccr;

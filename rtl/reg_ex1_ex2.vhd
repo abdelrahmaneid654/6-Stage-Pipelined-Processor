@@ -38,6 +38,8 @@ entity reg_ex1_ex2 is
         out_en_in          : in  std_logic;
         swap_first_in      : in  std_logic;
         is_interrupt_in    : in  std_logic;
+        hw_int_push_pc_in  : in  std_logic; -- modified by eid
+        int_read_pc_in     : in  std_logic; -- modified by eid
         is_ret_in          : in  std_logic;
         valid_in           : in  std_logic;
         -- Data Outputs (82 bits)
@@ -66,6 +68,8 @@ entity reg_ex1_ex2 is
         out_en_out         : out std_logic;
         swap_first_out     : out std_logic;
         is_interrupt_out   : out std_logic;
+        hw_int_push_pc_out : out std_logic; -- modified by eid
+        int_read_pc_out    : out std_logic; -- modified by eid
         is_ret_out         : out std_logic;
         valid_out          : out std_logic
     );
@@ -100,6 +104,8 @@ begin
             out_en_out         <= '0';
             swap_first_out     <= '0';
             is_interrupt_out   <= '0';
+            hw_int_push_pc_out <= '0'; -- modified by eid
+            int_read_pc_out    <= '0'; -- modified by eid
             is_ret_out         <= '0';
             valid_out          <= '0';
         elsif rising_edge(clk) then
@@ -128,6 +134,8 @@ begin
                 out_en_out         <= out_en_in;
                 swap_first_out     <= swap_first_in;
                 is_interrupt_out   <= is_interrupt_in;
+                hw_int_push_pc_out <= hw_int_push_pc_in; -- modified by eid
+                int_read_pc_out    <= int_read_pc_in;    -- modified by eid
                 is_ret_out         <= is_ret_in;
                 valid_out          <= valid_in;
             end if;

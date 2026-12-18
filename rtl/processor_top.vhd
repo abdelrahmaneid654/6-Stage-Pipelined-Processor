@@ -82,6 +82,8 @@ architecture structural of processor_top is
     signal id_is_interrupt  : std_logic;
     signal id_is_int_sw     : std_logic;
     signal id_is_int_hw     : std_logic;
+    signal id_hw_int_push_pc: std_logic; -- modified by eid
+    signal id_int_read_pc   : std_logic; -- modified by eid
     signal id_pc_src_int    : std_logic;
     signal id_is_ret        : std_logic;
     signal id_is_swap_fst   : std_logic;
@@ -121,6 +123,8 @@ architecture structural of processor_top is
     signal ex1_swap_first   : std_logic;
     signal ex1_select_in    : std_logic;
     signal ex1_is_interrupt : std_logic;
+    signal ex1_hw_int_push_pc: std_logic; -- modified by eid
+    signal ex1_int_read_pc  : std_logic; -- modified by eid
     signal ex1_is_ret       : std_logic;
     signal ex1_valid        : std_logic;
 
@@ -157,6 +161,8 @@ architecture structural of processor_top is
     signal ex2_out_en        : std_logic;
     signal ex2_swap_first    : std_logic;
     signal ex2_is_interrupt  : std_logic;
+    signal ex2_hw_int_push_pc: std_logic; -- modified by eid
+    signal ex2_int_read_pc   : std_logic; -- modified by eid
     signal ex2_is_ret        : std_logic;
     signal ex2_valid         : std_logic;
 
@@ -189,6 +195,8 @@ architecture structural of processor_top is
     signal mem_sp_op         : std_logic;
     signal mem_out_en        : std_logic;
     signal mem_is_interrupt  : std_logic;
+    signal mem_hw_int_push_pc: std_logic; -- modified by eid
+    signal mem_int_read_pc   : std_logic; -- modified by eid
     signal mem_is_int_out    : std_logic;
     signal mem_is_int_gated  : std_logic;
     signal mem_is_ret        : std_logic;
@@ -197,7 +205,7 @@ architecture structural of processor_top is
 
     -- [ASK] Missing drivers for stage_mem.vhd:
     signal mem_is_call       : std_logic := '0';
-    signal mem_hw_rst_sel    : std_logic_vector(1 downto 0) := "11"; -- "11" = normal
+    -- signal mem_hw_rst_sel    : std_logic_vector(1 downto 0) := "11"; -- "11" = normal
 
     ----------------------------------------------------------------------------
     -- MEM/WB -> WB Wires
@@ -227,7 +235,7 @@ architecture structural of processor_top is
     signal hu_rti_ret        : std_logic;
     signal hu_ex1_mem_read   : std_logic;
     signal hu_ex2_mem_read   : std_logic;
-
+    signal valid_in_control_unit :std_logic ;--added
 begin
 
     ----------------------------------------------------------------------------
@@ -242,7 +250,7 @@ begin
     hu_ex1_mem_read   <= ex1_mem_read and ex1_valid;
     hu_ex2_mem_read   <= ex2_mem_read and ex2_valid;
 
-    mem_is_int_gated  <= mem_is_int_out and mem_valid;
+    mem_is_int_gated  <= (mem_is_int_out and mem_valid) or mem_hw_int_push_pc; -- modified by eid
     flag_clear_vec    <= ccr_reg_out and (not ex2_ccr_out);
 
     ex1_ex2_valid_in  <= ex1_valid and hu_ex1_ex2_valid;
@@ -318,6 +326,7 @@ begin
             ram_instr_in     => ram_data_out,
             hold_instr_in    => hold_instr,
             pc_in            => if_pc,
+            valid_in         => valid_in_control_unit, 
             pc_plus1_in      => if_pc_plus1,
             hold_pc_in       => hold_pc,
             direct_instr     => hu_direct_instr,
@@ -357,6 +366,8 @@ begin
             is_interrupt     => id_is_interrupt,
             is_interrupt_sw  => id_is_int_sw,
             is_interrupt_hw  => id_is_int_hw,
+            HW_INT_Push_PC   => id_hw_int_push_pc, -- modified by eid
+            INT_read_PC      => id_int_read_pc,    -- modified by eid
             pc_src_int       => id_pc_src_int,
             ret_rti_out      => id_is_ret,
             is_swap_first    => id_is_swap_fst,
@@ -403,6 +414,8 @@ begin
             swap_second_in     => id_is_swap_snd,
             select_in_in       => id_select_in,
             is_interrupt_in    => id_is_interrupt,
+            hw_int_push_pc_in  => id_hw_int_push_pc,  -- modified by eid
+            int_read_pc_in     => id_int_read_pc,     -- modified by eid
             is_ret_in          => id_is_ret,
             valid_in           => hu_id_ex1_valid,
             read_data1_out     => ex1_read_data1,
@@ -433,6 +446,8 @@ begin
             swap_second_out    => ex1_is_swap_snd,
             select_in_out      => ex1_select_in,
             is_interrupt_out   => ex1_is_interrupt,
+            hw_int_push_pc_out => ex1_hw_int_push_pc, -- modified by eid
+            int_read_pc_out    => ex1_int_read_pc,    -- modified by eid
             is_ret_out         => ex1_is_ret,
             valid_out          => ex1_valid
         );
@@ -465,6 +480,7 @@ begin
         port map (
             clk            => clk,
             rst_n          => rst_n,
+            branch_taken   =>ex2_branch_taken,
             valid_in       => ex1_valid,
             flags_in       => ex1_flags_out,
             flag_en        => ex1_flag_en,
@@ -506,6 +522,8 @@ begin
             out_en_in          => ex1_out_en,
             swap_first_in      => ex1_swap_first,
             is_interrupt_in    => ex1_is_interrupt,
+            hw_int_push_pc_in  => ex1_hw_int_push_pc, -- modified by eid
+            int_read_pc_in     => ex1_int_read_pc,    -- modified by eid
             is_ret_in          => ex1_is_ret,
             valid_in           => ex1_ex2_valid_in,
             alu1_val_out       => ex2_alu1_val,
@@ -532,6 +550,8 @@ begin
             out_en_out         => ex2_out_en,
             swap_first_out     => ex2_swap_first,
             is_interrupt_out   => ex2_is_interrupt,
+            hw_int_push_pc_out => ex2_hw_int_push_pc, -- modified by eid
+            int_read_pc_out    => ex2_int_read_pc,    -- modified by eid
             is_ret_out         => ex2_is_ret,
             valid_out          => ex2_valid
         );
@@ -582,6 +602,8 @@ begin
             sp_op_in          => ex2_sp_op,
             out_en_in         => ex2_out_en,
             is_interrupt_in   => ex2_is_interrupt,
+            hw_int_push_pc_in => ex2_hw_int_push_pc, -- modified by eid
+            int_read_pc_in    => ex2_int_read_pc,    -- modified by eid
             is_ret_in         => ex2_is_ret,
             valid_in          => ex2_valid,
             alu1_val_out      => mem_alu1_val,
@@ -598,6 +620,8 @@ begin
             sp_op_out         => mem_sp_op,
             out_en_out        => mem_out_en,
             is_interrupt_out  => mem_is_interrupt,
+            hw_int_push_pc_out=> mem_hw_int_push_pc, -- modified by eid
+            int_read_pc_out   => mem_int_read_pc,    -- modified by eid
             is_ret_out        => mem_is_ret,
             valid_out         => mem_valid
         );
@@ -610,13 +634,14 @@ begin
             clk              => clk,
             rst_n            => rst_n,
             valid_in         => mem_valid,
-            int_save_pc      => mem_is_interrupt,
+            is_interrupt_in  => mem_is_interrupt,   -- modified by eid
+            HW_INT_Push_PC   => mem_hw_int_push_pc, -- modified by eid
+            INT_read_PC      => mem_int_read_pc,    -- modified by eid
             is_call          => mem_is_call,     -- [ASK] unused inside stage_mem
             mem_read_in      => mem_read_mem,
-            mem_write_in     => mem_write_mem,
+            mem_write_in     => mem_write_mem,  
             mem_addr_sel_in  => mem_addr_sel_mem,
             mem_wdata_sel_in => mem_wdata_sel_mem,
-            hw_rst_sel       => mem_hw_rst_sel,  -- [ASK] driver undefined
             sp_en_in         => mem_sp_en,
             sp_op_in         => mem_sp_op,
             alu1_val_in      => mem_alu1_val,
@@ -727,9 +752,9 @@ begin
             pc_src            => hu_pc_src,
             hold_en           => hu_hold_en,
             direct_instr      => hu_direct_instr,
+            valid_out         =>valid_in_control_unit,
             id_ex1_valid_out  => hu_id_ex1_valid,
             ex1_ex2_valid_out => hu_ex1_ex2_valid
         );
 
 end architecture structural;
-

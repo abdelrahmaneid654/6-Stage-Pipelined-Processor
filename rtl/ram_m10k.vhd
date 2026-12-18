@@ -24,7 +24,7 @@ architecture rtl of ram_m10k is
         file     f   : text open read_mode is filename;
         variable l   : line;
         variable tmp : ram := (others => (others => '0'));
-        variable val : std_logic_vector(31 downto 0);
+        variable val : bit_vector(31 downto 0);
         variable idx : integer := 0;
         variable ok  : boolean;
     begin
@@ -32,7 +32,7 @@ architecture rtl of ram_m10k is
             readline(f, l);
             hread(l, val, ok);
             if ok then
-                tmp(idx) := val;
+                tmp(idx) := to_stdlogicvector(val);
                 idx := idx + 1;
             end if;
         end loop;

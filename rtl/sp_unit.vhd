@@ -27,11 +27,10 @@ begin
     if (rst_n = '0') then
       sp_reg <= x"00000FFF";
     elsif (rising_edge(clk)) then
-
       if (sp_en = '1' and sp_op = '1') then
-        sp_reg <= sp_reg + 1;
-      elsif (sp_en = '1' and sp_op = '0') then
         sp_reg <= sp_reg - 1;
+      elsif (sp_en = '1' and sp_op = '0') then
+        sp_reg <= sp_reg + 1;
       end if;
 
     end if;

@@ -31,6 +31,7 @@ entity hazard_unit is
         pc_write          : out std_logic;
         pc_src            : out std_logic_vector(1 downto 0);
         hold_en           : out std_logic;
+        valid_out         : out std_logic;
         direct_instr      : out std_logic;
         id_ex1_valid_out  : out std_logic;
         ex1_ex2_valid_out : out std_logic
@@ -47,9 +48,10 @@ architecture rtl of hazard_unit is
     signal flush_next       : std_logic; -- flush old word in decode after branch/PC-from-mem
     signal hw_stall         : std_logic; -- delays stall by 1 cycle for HW interrupt
     signal load_pc_from_mem : std_logic; -- PC load from RAM (INT / RET / RTI)
+    signal rst_asserted     : std_logic;
 begin
     load_pc_from_mem <= pc_src_interrupt or wb_is_ret;
-
+    valid_out<=not(load_use_hazard or mem_busy);
     process(clk, rst_n) begin
         if (rst_n = '0') then
             halted <= '0';
@@ -127,6 +129,7 @@ begin
             pc_src            <= "01"; -- Branch/Jump target
             id_ex1_valid_out  <= '0';  -- flush second instruction after branch
             ex1_ex2_valid_out <= '0';  -- flush first instruction after branch
+        
 
         elsif (load_pc_from_mem = '1') then
             pc_write         <= '1';

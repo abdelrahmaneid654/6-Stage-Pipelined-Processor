@@ -10,13 +10,15 @@ entity stage_mem is
         clk              : in  std_logic;
         rst_n            : in  std_logic;
         valid_in         : in  std_logic;
-        int_save_pc      : in  std_logic; --  input port from Control Unit for H/W INT
+        is_interrupt_in     : in  std_logic;
+        HW_INT_Push_PC   : in  std_logic;
+        INT_read_PC      : in  std_logic;
         is_call          : in  std_logic ;
         mem_read_in      : in  std_logic;
         mem_write_in     : in  std_logic;
         mem_addr_sel_in  : in  std_logic_vector(2 downto 0);
         mem_wdata_sel_in : in  std_logic_vector(1 downto 0);
-        hw_rst_sel       : in  std_logic_vector(1 downto 0);
+        -- hw_rst_sel       : in  std_logic_vector(1 downto 0);
         sp_en_in         : in  std_logic;
         sp_op_in         : in  std_logic;
         alu1_val_in      : in  std_logic_vector(31 downto 0);
@@ -43,17 +45,21 @@ architecture rtl of stage_mem is
     signal mem_mux_sel        : std_logic_vector(1 downto 0);
 begin
     mem_mux_sel    <= mem_wdata_sel_in;
-    sp_en_valid    <= (sp_en_in and valid_in) or int_save_pc; -- enable SP update during H/W INT even if valid_in='0'
-    sp_op_final    <= '0' when int_save_pc = '1' else sp_op_in; --  Force PUSH op during H/W INT (check '0'/'1' in sp_unit)
-    mem_active     <= '1' when (hw_rst_sel /= "11") else -- frist cycle of rst or h/w intrrupt while choosing 3'd0 or 3'd1
-                      (valid_in and (mem_write_in or mem_read_in)) or int_save_pc;
+    sp_en_valid    <= (sp_en_in and valid_in) or HW_INT_Push_PC; -- enable SP update during H/W INT even if valid_in='0'
+    sp_op_final    <= '1' when HW_INT_Push_PC = '1' else sp_op_in; --  Force PUSH op during H/W INT (check '0'/'1' in sp_unit)
+    mem_active     <=(valid_in and (mem_write_in or mem_read_in)) or HW_INT_Push_PC or INT_read_pc;  -- frist cycle of rst or h/w intrrupt while choosing 3'd0 or 3'd1
+
     mem_busy_out   <= mem_active; -- to stop fetching instruction while using memory
-    ram_we_out     <= (mem_write_in and valid_in) or int_save_pc; --  force RAM write during H/W INT even if valid_in='0'
-    mux_addr_valid <= MADDR_SP        when int_save_pc = '1' else --  force Stack address during H/W INT
+    ram_we_out     <= (mem_write_in and (valid_in )) or HW_INT_Push_PC; --  force RAM write during H/W INT even if valid_in='0'
+    
+    mux_addr_valid <= MADDR_VEC_0     when rst_n ='0' else
+                      MADDR_SP        when HW_INT_Push_PC = '1' else --  force Stack address during H/W INT
+                      mem_addr_sel_in  when INT_read_pc ='1' else
                       mem_addr_sel_in when valid_in = '1'    else
                       "111";
-
-    is_interrupt_out<=int_save_pc;
+                      
+    final_mem_addr_sel<=mux_addr_valid;
+    is_interrupt_out<=is_interrupt_in;
     sp : entity work.sp_unit 
       port map(
         clk      => clk,
@@ -65,11 +71,11 @@ begin
     );
 
 
-    with hw_rst_sel select
-        final_mem_addr_sel <= MADDR_VEC_0    when "00",
-                              MADDR_VEC_0    when "01",
-                              MADDR_VEC_1    when "10",
-                              mux_addr_valid when others; 
+    -- with hw_rst_sel select
+    --     final_mem_addr_sel <= MADDR_VEC_0    when "00",
+    --                           MADDR_VEC_0    when "01",
+    --                           MADDR_VEC_1    when "10",
+    --                           mux_addr_valid when others; 
 
 
     with final_mem_addr_sel select

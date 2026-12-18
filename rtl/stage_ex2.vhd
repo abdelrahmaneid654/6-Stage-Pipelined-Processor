@@ -87,11 +87,11 @@ end process;
             jmp_c := jc_in and flags_alu1_in(2);
 
             if jmp_n = '1' then
-                ccr_out <= flags_alu1_in and "110";
-            elsif jmp_c = '1' then
                 ccr_out <= flags_alu1_in and "101";
-            elsif jmp_z = '1' then
+            elsif jmp_c = '1' then
                 ccr_out <= flags_alu1_in and "011";
+            elsif jmp_z = '1' then
+                ccr_out <= flags_alu1_in and "110";
             else
                 ccr_out <= flags_alu1_in;
             end if;
@@ -109,6 +109,5 @@ end process;
 end process;
 
 
-    -- TODO [P2]: Connect ForwardC MUX, alu2, flag_reg, and branch resolution logic
 end architecture rtl;
 

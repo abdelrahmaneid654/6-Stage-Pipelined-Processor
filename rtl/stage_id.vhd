@@ -22,6 +22,7 @@ entity stage_id is
     intr_in          : in std_logic; -- control_unit.hw_intr_in
     branch_taken     : in std_logic; -- control_unit.branch_taken
     interrupt_in_mem : in std_logic; -- control_unit.interrupt_in_mem
+    valid_in         : in std_logic;
     -- Register File Interface
     rf_raddr1        : out std_logic_vector(2 downto 0);
     rf_raddr2        : out std_logic_vector(2 downto 0);
@@ -58,6 +59,8 @@ entity stage_id is
     is_interrupt     : out std_logic;
     is_interrupt_sw  : out std_logic;
     is_interrupt_hw  : out std_logic;
+    HW_INT_Push_PC   : out std_logic; -- modified by eid
+    INT_read_PC      : out std_logic; -- modified by eid
     pc_src_int       : out std_logic;
     ret_rti_out      : out std_logic;
     is_swap_first    : out std_logic;
@@ -94,7 +97,7 @@ begin
       imm_in  => instr_mux_out(15 downto 0),
       imm_out => imm_ext_out
     );
-
+  
   -- Source & Destination Address MUXes (selectors kept as-is)
   op1_addr       <= instr_mux_out(22 downto 20);
   op2_addr       <= instr_mux_out(19 downto 17) when read2_src_sig = '0' else
@@ -110,7 +113,7 @@ begin
   -- Data & PC MUXes (selectors kept as-is)
   read_data1_out <= in_port_data when select_in_sig = '1' else rf_rdata1;
   read_data2_out <= rf_rdata2;
-  pc_val_out     <= pc_plus1_mux_out when call_instr_sig = '0' else pc_mux_out;
+  pc_val_out <= pc_plus1_mux_out when call_instr_sig = '1' else pc_mux_out;
 
   -- Control Unit (pass-through outputs wired directly)
   u_control_unit : entity work.control_unit
@@ -119,7 +122,7 @@ begin
       rst_n            => rst_n,
       opcode           => instr_mux_out(31 downto 26),
       index_bit        => instr_mux_out(16),
-      valid_in         => '1',
+      valid_in         => valid_in,
       hw_intr_in       => intr_in,
       branch_taken     => branch_taken,
       interrupt_in_mem => interrupt_in_mem,
@@ -144,6 +147,8 @@ begin
       is_interrupt     => is_interrupt,
       is_interrupt_sw  => is_interrupt_sw,
       is_interrupt_hw  => is_interrupt_hw,
+      HW_INT_Push_PC   => HW_INT_Push_PC, -- modified by eid
+      INT_read_PC      => INT_read_PC,    -- modified by eid
       pc_src_int       => pc_src_int,
       ret_rti_out      => ret_rti_out,
       select_in        => select_in_sig,

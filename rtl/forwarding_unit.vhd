@@ -60,7 +60,7 @@ begin
             fwd_b_sel<="10"; -- EX2_Alu1
         elsif((ex2_mem_rdst=id_ex1_rsrc2)and ex2_mem_regwr ='1' and ex2_mem_valid='1'and ex2_mem_mem_read='0' and id_ex1_alu_src='0')then
             fwd_b_sel<="11"; --MEM_Alu1
-        elsif((mem_wb_rdst=id_ex1_rsrc2)and mem_wb_regwr ='1' and mem_wb_valid='1' and id_ex1_alu_src='0')then
+        elsif((mem_wb_rdst=id_ex1_rsrc2)and mem_wb_regwr ='1' and mem_wb_valid='1' )then
             fwd_b_sel<="01"; --WB_Result
         else
             fwd_b_sel<="00"; --Read_data1
