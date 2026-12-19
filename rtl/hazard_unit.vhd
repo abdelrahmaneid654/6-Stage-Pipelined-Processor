@@ -51,7 +51,7 @@ architecture rtl of hazard_unit is
     signal rst_asserted     : std_logic;
 begin
     load_pc_from_mem <= pc_src_interrupt or wb_is_ret;
-    valid_out<=not(load_use_hazard or mem_busy);
+    valid_out <= not(load_use_hazard or mem_busy or flush_next or RTI_ret or load_pc_from_mem);
     process(clk, rst_n) begin
         if (rst_n = '0') then
             halted <= '0';

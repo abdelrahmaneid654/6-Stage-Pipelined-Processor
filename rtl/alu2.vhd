@@ -23,6 +23,5 @@ begin
     sum <= std_logic_vector(unsigned(base_reg) + unsigned(offset_ext));
     eff_addr <= sum(11 downto 0);
 
-    -- TODO [P2]: Implement Base + Offset addition for LDD/STD
 end architecture rtl;
 
